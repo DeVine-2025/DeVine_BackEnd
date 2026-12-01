@@ -83,6 +83,35 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
                 .build());
     }
 
+    private Project createProject(String name, ProjectStatus status, LocalDate recruitmentDeadline) {
+        return projectRepository.save(Project.builder()
+                .name(name)
+                .content(name + " 내용")
+                .status(status)
+                .projectField(ProjectField.WEB)
+                .mode(ProjectMode.ONLINE)
+                .durationRange(DurationRange.ONE_TO_THREE)
+                .location("온라인")
+                .recruitmentDeadline(recruitmentDeadline)
+                .category(ecommerceCategory)
+                .member(pmMember)
+                .build());
+    }
+
+    private ProjectReqDTO.SearchProjectReq search(List<ProjectStatus> statuses, int page, int size) {
+        return ProjectReqDTO.SearchProjectReq.builder()
+                .statuses(statuses)
+                .page(page)
+                .size(size)
+                .build();
+    }
+
+    private List<String> titles(ProjectResDTO.SearchProjectsRes result) {
+        return result.projects().getContent().stream()
+                .map(ProjectResDTO.ProjectSummary::title)
+                .toList();
+    }
+
     private Project createHiddenProject(String name, ProjectStatus status) {
         Project project = createProject(name, ProjectField.WEB, ecommerceCategory, status);
         project.changeVisibilityByOwner(true, pmMember, java.time.LocalDateTime.now());
@@ -198,7 +227,7 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
         }
 
         @Test
-        @DisplayName("필터 없이 모집 중인 프로젝트만 반환한다")
+        @DisplayName("필터 없이 모집 중·진행 중·완료 프로젝트를 반환한다")
         void searchProjects_noFilter() {
             // given
             ProjectReqDTO.SearchProjectReq request = ProjectReqDTO.SearchProjectReq.builder()
@@ -210,7 +239,7 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
             ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, request);
 
             // then
-            assertThat(result.projects().getContent()).hasSize(3);
+            assertThat(result.projects().getContent()).hasSize(5);
         }
 
         @Test
@@ -227,7 +256,7 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
             ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, request);
 
             // then
-            assertThat(result.projects().getContent()).hasSize(2);
+            assertThat(result.projects().getContent()).hasSize(4);
             assertThat(result.projects().getContent())
                     .allMatch(p -> p.projectField() == ProjectField.WEB);
         }
@@ -246,7 +275,7 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
             ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, request);
 
             // then
-            assertThat(result.projects().getContent()).hasSize(2);
+            assertThat(result.projects().getContent()).hasSize(4);
             assertThat(result.projects().getContent())
                     .allMatch(p -> p.category() == CategoryGenre.ECOMMERCE);
         }
@@ -266,10 +295,9 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
             ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, request);
 
             // then
-            assertThat(result.projects().getContent()).hasSize(1);
-            ProjectResDTO.ProjectSummary summary = result.projects().getContent().get(0);
-            assertThat(summary.projectField()).isEqualTo(ProjectField.WEB);
-            assertThat(summary.category()).isEqualTo(CategoryGenre.ECOMMERCE);
+            assertThat(result.projects().getContent()).hasSize(3);
+            assertThat(result.projects().getContent())
+                    .allMatch(p -> p.projectField() == ProjectField.WEB && p.category() == CategoryGenre.ECOMMERCE);
         }
 
         @Test
@@ -286,25 +314,143 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
 
             // then
             assertThat(result.projects().getContent()).hasSize(2);
-            assertThat(result.projects().getTotalElements()).isEqualTo(3);
+            assertThat(result.projects().getTotalElements()).isEqualTo(5);
         }
 
         @Test
-        @DisplayName("모집 중이 아닌 프로젝트(진행 중, 완료, 삭제)는 검색 결과에 포함되지 않는다")
-        void searchProjects_excludeNonRecruiting() {
+        @DisplayName("마감일 지남·마감·삭제·숨김 프로젝트는 검색 결과에 포함되지 않는다")
+        void searchProjects_excludeNonListable() {
+            // given
+            createProject("마감일 지난 프로젝트", ProjectField.WEB, ecommerceCategory, ProjectStatus.DEADLINE_PASSED);
+            createProject("마감된 프로젝트", ProjectField.WEB, ecommerceCategory, ProjectStatus.CLOSED);
+            createHiddenProject("숨긴 모집 중 프로젝트", ProjectStatus.RECRUITING);
+            createHiddenProject("숨긴 진행 중 프로젝트", ProjectStatus.IN_PROGRESS);
+            createHiddenProject("숨긴 완료 프로젝트", ProjectStatus.COMPLETED);
+
+            // when
+            ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, search(null, 1, 20));
+
+            // then
+            assertThat(result.projects().getTotalElements()).isEqualTo(5);
+            assertThat(result.projects().getContent())
+                    .extracting(ProjectResDTO.ProjectSummary::status)
+                    .containsOnly(ProjectStatus.RECRUITING, ProjectStatus.IN_PROGRESS, ProjectStatus.COMPLETED);
+            assertThat(titles(result))
+                    .doesNotContain("삭제된 프로젝트", "마감일 지난 프로젝트", "마감된 프로젝트",
+                            "숨긴 모집 중 프로젝트", "숨긴 진행 중 프로젝트", "숨긴 완료 프로젝트");
+        }
+
+        @Test
+        @DisplayName("모집 중은 마감일이 지나면 빠지지만 진행 중·완료는 마감일이 지나도 나온다")
+        void searchProjects_deadlineAppliesOnlyToRecruiting() {
+            // given
+            LocalDate yesterday = LocalDate.now().minusDays(1);
+            createProject("마감일 지난 모집 중", ProjectStatus.RECRUITING, yesterday);
+            createProject("마감일 지난 진행 중", ProjectStatus.IN_PROGRESS, yesterday);
+            createProject("마감일 지난 완료", ProjectStatus.COMPLETED, yesterday);
+
+            // when
+            ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, search(null, 1, 20));
+
+            // then
+            assertThat(titles(result))
+                    .contains("마감일 지난 진행 중", "마감일 지난 완료")
+                    .doesNotContain("마감일 지난 모집 중");
+        }
+
+        @Test
+        @DisplayName("statuses로 상태를 좁힌다")
+        void searchProjects_byStatuses() {
+            // when
+            ProjectResDTO.SearchProjectsRes inProgress = projectQueryService.searchProjects(null,
+                    search(List.of(ProjectStatus.IN_PROGRESS), 1, 20));
+            ProjectResDTO.SearchProjectsRes finishedOrRunning = projectQueryService.searchProjects(null,
+                    search(List.of(ProjectStatus.COMPLETED, ProjectStatus.IN_PROGRESS), 1, 20));
+            ProjectResDTO.SearchProjectsRes recruiting = projectQueryService.searchProjects(null,
+                    search(List.of(ProjectStatus.RECRUITING), 1, 20));
+
+            // then
+            assertThat(titles(inProgress)).containsExactly("진행 중 프로젝트");
+            assertThat(titles(finishedOrRunning)).containsExactly("진행 중 프로젝트", "완료된 프로젝트");
+            assertThat(recruiting.projects().getTotalElements()).isEqualTo(3);
+            assertThat(recruiting.projects().getContent()).allMatch(p -> p.status() == ProjectStatus.RECRUITING);
+        }
+
+        @Test
+        @DisplayName("statuses가 비어 있으면 세 상태 전부를 반환한다")
+        void searchProjects_emptyStatuses() {
+            // when
+            ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, search(List.of(), 1, 20));
+
+            // then
+            assertThat(result.projects().getTotalElements()).isEqualTo(5);
+        }
+
+        @Test
+        @DisplayName("statuses 필터와 다른 필터를 함께 적용한다")
+        void searchProjects_statusesWithOtherFilters() {
             // given
             ProjectReqDTO.SearchProjectReq request = ProjectReqDTO.SearchProjectReq.builder()
-                    .page(1)
-                    .size(20)
+                    .projectFields(List.of(ProjectField.MOBILE))
+                    .statuses(List.of(ProjectStatus.IN_PROGRESS, ProjectStatus.COMPLETED))
                     .build();
 
             // when
             ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, request);
 
             // then
-            assertThat(result.projects().getContent())
-                    .allMatch(p -> p.status() == ProjectStatus.RECRUITING);
-            assertThat(result.projects().getTotalElements()).isEqualTo(3);
+            assertThat(result.projects().getTotalElements()).isZero();
+        }
+    }
+
+    @Nested
+    @DisplayName("프로젝트 검색 기본 정렬")
+    class SearchProjectsOrderTest {
+
+        // 등록 순서를 상태 순서와 반대로 둬서, 최신순만으로는 통과할 수 없게 한다
+        @BeforeEach
+        void setUp() {
+            createProject("모집 1", ProjectField.WEB, ecommerceCategory, ProjectStatus.RECRUITING);
+            createProject("진행 1", ProjectField.WEB, ecommerceCategory, ProjectStatus.IN_PROGRESS);
+            createProject("완료 1", ProjectField.WEB, ecommerceCategory, ProjectStatus.COMPLETED);
+            createProject("모집 2", ProjectField.WEB, ecommerceCategory, ProjectStatus.RECRUITING);
+            createProject("진행 2", ProjectField.WEB, ecommerceCategory, ProjectStatus.IN_PROGRESS);
+            createProject("완료 2", ProjectField.WEB, ecommerceCategory, ProjectStatus.COMPLETED);
+        }
+
+        @Test
+        @DisplayName("모집 중 → 진행 중 → 완료 순이고 같은 상태 안에서는 최신순이다")
+        void searchProjects_orderedByStatusThenNewest() {
+            // when
+            ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, search(null, 1, 20));
+
+            // then
+            assertThat(titles(result))
+                    .containsExactly("모집 2", "모집 1", "진행 2", "진행 1", "완료 2", "완료 1");
+        }
+
+        @Test
+        @DisplayName("페이지를 나눠도 순서가 이어지고 겹치거나 빠지지 않는다")
+        void searchProjects_orderKeptAcrossPages() {
+            // when
+            ProjectResDTO.SearchProjectsRes first = projectQueryService.searchProjects(null, search(null, 1, 4));
+            ProjectResDTO.SearchProjectsRes second = projectQueryService.searchProjects(null, search(null, 2, 4));
+
+            // then
+            assertThat(first.projects().getTotalElements()).isEqualTo(6);
+            assertThat(titles(first)).containsExactly("모집 2", "모집 1", "진행 2", "진행 1");
+            assertThat(titles(second)).containsExactly("완료 2", "완료 1");
+        }
+
+        @Test
+        @DisplayName("statuses로 좁혀도 상태 순서를 유지한다")
+        void searchProjects_orderKeptWithStatuses() {
+            // when
+            ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null,
+                    search(List.of(ProjectStatus.COMPLETED, ProjectStatus.RECRUITING), 1, 20));
+
+            // then
+            assertThat(titles(result)).containsExactly("모집 2", "모집 1", "완료 2", "완료 1");
         }
     }
 
