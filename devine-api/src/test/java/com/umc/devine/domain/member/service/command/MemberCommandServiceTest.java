@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -352,6 +353,76 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
             // then
             assertThat(result.contacts()).hasSize(1);
             assertThat(result.contacts().get(0).value()).isEqualTo("updated@example.com");
+        }
+
+        @Test
+        @DisplayName("빈 연락처 배열로 수정 시 기존 연락처 전체 삭제")
+        void updateMember_emptyContacts_deletesAll() {
+            // given
+            saveContacts(ContactType.EMAIL, ContactType.GITHUB);
+
+            MemberReqDTO.UpdateMemberDTO dto = MemberReqDTO.UpdateMemberDTO.builder()
+                    .contacts(new MemberReqDTO.ContactDTO[] {})
+                    .build();
+
+            // when
+            MemberResDTO.MemberProfileDTO result = memberCommandService.updateMember(testMember, dto);
+
+            // then
+            assertThat(result.contacts()).isEmpty();
+            assertThat(contactRepository.findAllByMember(testMember)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("연락처 필드가 없으면 기존 연락처 유지")
+        void updateMember_nullContacts_keepsExisting() {
+            // given
+            saveContacts(ContactType.EMAIL, ContactType.GITHUB);
+
+            MemberReqDTO.UpdateMemberDTO dto = MemberReqDTO.UpdateMemberDTO.builder()
+                    .body("자기소개만 수정")
+                    .build();
+
+            // when
+            MemberResDTO.MemberProfileDTO result = memberCommandService.updateMember(testMember, dto);
+
+            // then
+            assertThat(result.contacts()).hasSize(2);
+        }
+
+        @Test
+        @DisplayName("연락처 수정 시 기존 연락처를 새 값으로 교체")
+        void updateMember_contacts_replacesExisting() {
+            // given
+            saveContacts(ContactType.EMAIL, ContactType.GITHUB);
+
+            MemberReqDTO.UpdateMemberDTO dto = MemberReqDTO.UpdateMemberDTO.builder()
+                    .contacts(new MemberReqDTO.ContactDTO[] {
+                            MemberReqDTO.ContactDTO.builder()
+                                    .type(ContactType.LINKEDIN)
+                                    .value("https://linkedin.com/in/test")
+                                    .build()
+                    })
+                    .build();
+
+            // when
+            MemberResDTO.MemberProfileDTO result = memberCommandService.updateMember(testMember, dto);
+
+            // then
+            assertThat(result.contacts()).hasSize(1);
+            assertThat(result.contacts().get(0).value()).isEqualTo("https://linkedin.com/in/test");
+        }
+
+        private void saveContacts(ContactType... types) {
+            MemberReqDTO.ContactDTO[] contacts = Arrays.stream(types)
+                    .map(type -> MemberReqDTO.ContactDTO.builder()
+                            .type(type)
+                            .value(type.name().toLowerCase() + "-value")
+                            .build())
+                    .toArray(MemberReqDTO.ContactDTO[]::new);
+            memberCommandService.updateMember(testMember, MemberReqDTO.UpdateMemberDTO.builder()
+                    .contacts(contacts)
+                    .build());
         }
     }
 
