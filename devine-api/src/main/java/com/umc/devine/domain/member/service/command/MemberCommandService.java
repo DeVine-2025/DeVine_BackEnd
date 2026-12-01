@@ -24,4 +24,10 @@ public interface MemberCommandService {
      * 이미 존재하는 레포는 description을 업데이트합니다.
      */
     PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member member, MemberReqDTO.GitRepoSyncDTO dto);
+
+    /**
+     * GitHub 연결 상태를 조회하고 회원의 GitHub username을 최신 값으로 맞춥니다.
+     * 연결은 GitHub 토큰 기준이며, 연결이 끊겼으면 저장된 username을 비웁니다.
+     */
+    MemberResDTO.GithubLinkStatusDTO syncGithubLinkStatus(Member member);
 }

@@ -285,6 +285,13 @@ public class MemberConverter {
                 .build();
     }
 
+    public static MemberResDTO.GithubLinkStatusDTO toGithubLinkStatusDTO(boolean githubLinked, String githubUsername) {
+        return MemberResDTO.GithubLinkStatusDTO.builder()
+                .githubLinked(githubLinked)
+                .githubUsername(githubUsername)
+                .build();
+    }
+
     public static MemberResDTO.GitRepoDTO toGitRepoDTO(GitRepoUrl gitRepoUrl, boolean hasReport) {
         return MemberResDTO.GitRepoDTO.builder()
                 .gitRepoId(gitRepoUrl.getId())

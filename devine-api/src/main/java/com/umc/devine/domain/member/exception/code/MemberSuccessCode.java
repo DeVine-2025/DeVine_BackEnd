@@ -62,6 +62,9 @@ public enum MemberSuccessCode implements BaseSuccessCode {
     WITHDRAWN(HttpStatus.OK,
             "MEMBER200_13",
             "탈퇴가 완료되었습니다."),
+    FOUND_GITHUB_LINK_STATUS(HttpStatus.OK,
+            "MEMBER200_14",
+            "GitHub 연결 상태를 조회했습니다."),
     ;
 
     private final HttpStatus status;

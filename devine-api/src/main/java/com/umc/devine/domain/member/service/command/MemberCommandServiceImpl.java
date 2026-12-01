@@ -19,6 +19,8 @@ import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.entity.MemberAgreement;
 import com.umc.devine.domain.member.entity.Terms;
 import com.umc.devine.domain.member.enums.ContactType;
+import com.umc.devine.domain.auth.exception.AuthException;
+import com.umc.devine.domain.auth.exception.code.AuthErrorReason;
 import com.umc.devine.domain.member.exception.MemberException;
 import com.umc.devine.domain.member.exception.code.MemberErrorReason;
 import com.umc.devine.domain.member.repository.ContactRepository;
@@ -39,12 +41,15 @@ import com.umc.devine.domain.techstack.repository.DevTechstackRepository;
 import com.umc.devine.domain.techstack.repository.TechstackRepository;
 import com.umc.devine.global.dto.PagedResponse;
 import com.umc.devine.global.security.ClerkPrincipal;
+import com.umc.devine.infrastructure.clerk.ClerkApiClient;
+import com.umc.devine.infrastructure.github.GitHubApiClient;
 import com.umc.devine.infrastructure.github.GitHubService;
 import com.umc.devine.infrastructure.github.dto.GitHubRepositoryDTO;
 import com.umc.devine.domain.report.repository.DevReportRepository;
 import com.umc.devine.domain.ticket.service.command.ReportCreditCommandService;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,10 +60,13 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -75,6 +83,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     private final MemberAgreementRepository memberAgreementRepository;
     private final GitRepoUrlRepository gitRepoUrlRepository;
     private final GitHubService gitHubService;
+    private final GitHubApiClient gitHubApiClient;
+    private final ClerkApiClient clerkApiClient;
     private final DevReportRepository devReportRepository;
     private final EntityManager entityManager;
     private final ReportCreditCommandService reportCreditCommandService;
@@ -260,6 +270,48 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         // 테스트 코드 등에서 회원의 상태를 DELETED로 변경하여 조회 필터링을 검증하기 위해 사용됩니다.
         member.withdraw();
         memberRepository.save(member);
+    }
+
+    @Override
+    public MemberResDTO.GithubLinkStatusDTO syncGithubLinkStatus(Member member) {
+        // 연결 여부는 리포트 생성, 레포 동기화와 같은 기준(GitHub 토큰)으로 판단
+        Optional<String> accessToken = callClerk(() -> clerkApiClient.findGitHubAccessToken(member.getClerkId()));
+
+        if (accessToken.isEmpty()) {
+            member.updateGithubUsername(null);
+            return MemberConverter.toGithubLinkStatusDTO(false, null);
+        }
+
+        String githubUsername = callClerk(() -> clerkApiClient.findGitHubUsername(member.getClerkId()))
+                .orElseGet(() -> findGithubLogin(accessToken.get(), member.getGithubUsername()));
+
+        if (githubUsername != null && !githubUsername.equals(member.getGithubUsername())) {
+            member.updateGithubUsername(githubUsername);
+        }
+        return MemberConverter.toGithubLinkStatusDTO(true, githubUsername);
+    }
+
+    // Clerk 호출 실패는 연결 안 됨과 구분해서 AUTH502_1로 응답
+    private <T> T callClerk(Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (RuntimeException e) {
+            log.warn("[GitHub 연결 상태] Clerk API 호출 실패: {}", e.getMessage());
+            throw new AuthException(AuthErrorReason.CLERK_API_ERROR);
+        }
+    }
+
+    // Clerk 정보에 username이 없을 때 GitHub /user로 조회. 실패하면 저장된 값을 그대로 사용
+    private String findGithubLogin(String accessToken, String savedUsername) {
+        try {
+            Object login = gitHubApiClient.getUserInfo(accessToken).get("login");
+            if (login instanceof String value && !value.isBlank()) {
+                return value;
+            }
+        } catch (AuthException e) {
+            log.warn("[GitHub 연결 상태] GitHub 사용자 조회 실패: {}", e.getMessage());
+        }
+        return savedUsername;
     }
 
     @Override

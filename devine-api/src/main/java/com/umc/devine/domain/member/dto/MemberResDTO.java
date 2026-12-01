@@ -168,6 +168,16 @@ public class MemberResDTO {
     ) {}
 
     @Builder
+    @Schema(description = "GitHub 연결 상태 응답")
+    public record GithubLinkStatusDTO(
+            @Schema(description = "GitHub 연결 여부 (Clerk에서 GitHub 토큰을 받을 수 있으면 true, 리포트 생성과 같은 기준)", example = "true")
+            Boolean githubLinked,
+
+            @Schema(description = "연결된 GitHub username (연결되지 않았으면 null)", example = "octocat", nullable = true)
+            String githubUsername
+    ) {}
+
+    @Builder
     @Schema(description = "추천 개발자 아이템")
     public record RecommendedDeveloperDTO(
             @Schema(description = "회원 정보")
