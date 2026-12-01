@@ -246,6 +246,41 @@ class MatchingListMessageTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("PM 목록: 프로필 비공개 개발자에게 보낸 제안 건도 파트와 메시지를 내려준다")
+    void pmSide_privateProfile_showsProposalPartAndMessage() {
+        Member privateDeveloper = saveMember("clerk_list_priv", "listpriv", MemberMainType.DEVELOPER, false);
+        matchingCommandService.proposeToMember(
+                pm, privateDeveloper.getNickname(), project.getId(), ProjectPart.FRONTEND, PROPOSE_MESSAGE);
+        flushAndClear();
+
+        MatchingResDTO.DeveloperMatchingInfo pmSide = pmView(MatchingType.PROPOSE);
+
+        assertThat(pmSide.canViewDetail()).isFalse();
+        assertThat(pmSide.part()).isEqualTo(ProjectPart.FRONTEND);
+        assertThat(pmSide.matchingMessage()).isEqualTo(PROPOSE_MESSAGE);
+    }
+
+    @Test
+    @DisplayName("개발자 목록: 차단 관계인 건은 메시지와 포지션을 내려주지 않는다")
+    void developerSide_blocked_hidesMessageAndPart() {
+        // 차단하면 대기 중인 매칭은 취소되어 목록에서 빠지므로, 수락된 건으로 검증한다
+        Long matchingId = matchingCommandService
+                .applyToProject(developer, project.getId(), ProjectPart.BACKEND, APPLY_MESSAGE).matchingId();
+        matchingCommandService.respondToApplication(pm, matchingId, MatchingDecision.ACCEPT);
+        memberBlockService.block(developer, pm.getNickname());
+        flushAndClear();
+
+        MatchingResDTO.ProjectMatchingInfo developerSide = developerView(MatchingType.APPLY);
+
+        assertThat(developerSide.matchingId()).isEqualTo(matchingId);
+        assertThat(developerSide.canViewDetail()).isFalse();
+        assertThat(developerSide.matchingMessage()).isNull();
+        assertThat(developerSide.content()).isNull();
+        assertThat(developerSide.part()).isNull();
+        assertThat(developerSide.partName()).isNull();
+    }
+
+    @Test
     @DisplayName("개발자 목록: 숨김 처리된 프로젝트의 건은 메시지와 포지션을 내려주지 않는다")
     void developerSide_cannotViewDetail_hidesMessageAndPart() {
         matchingCommandService.applyToProject(developer, project.getId(), ProjectPart.BACKEND, APPLY_MESSAGE);

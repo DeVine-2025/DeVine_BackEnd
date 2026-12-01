@@ -135,6 +135,16 @@ class ApplicationMessageTest extends IntegrationTestSupport {
                 .containsExactly("content");
     }
 
+    @Test
+    @DisplayName("제안 내용도 500자까지 허용하고 501자부터 거부한다")
+    void proposeReqDto_limitsMessageLength() {
+        assertThat(validator.validate(new MatchingReqDTO.ProposeReqDTO(1L, ProjectPart.BACKEND, "가".repeat(500))))
+                .isEmpty();
+        assertThat(validator.validate(new MatchingReqDTO.ProposeReqDTO(1L, ProjectPart.BACKEND, "가".repeat(501))))
+                .extracting(violation -> violation.getPropertyPath().toString())
+                .containsExactly("content");
+    }
+
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", " \n\t "})
