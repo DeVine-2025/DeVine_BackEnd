@@ -103,6 +103,45 @@ class ProjectSearchControllerTest extends ControllerIntegrationTestSupport {
                 .andExpect(jsonPath("$.result.projects.content[1].status").value("COMPLETED"));
     }
 
+    @Test
+    @DisplayName("statuses를 빈 값으로 보내면 생략한 것과 같이 세 상태를 내려준다")
+    void search_blankStatuses() throws Exception {
+        mockMvc.perform(get("/api/v1/projects").param("statuses", ""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.projects.content.length()").value(3));
+    }
+
+    @Test
+    @DisplayName("같은 상태를 중복해 보내도 한 번 보낸 것과 같다")
+    void search_duplicatedStatuses() throws Exception {
+        mockMvc.perform(get("/api/v1/projects")
+                        .param("statuses", "RECRUITING")
+                        .param("statuses", "RECRUITING"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.projects.content.length()").value(1))
+                .andExpect(jsonPath("$.result.projects.totalElements").value(1))
+                .andExpect(jsonPath("$.result.projects.content[0].status").value("RECRUITING"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RECRUITING,", ",RECRUITING", ","})
+    @DisplayName("쉼표로 이은 statuses에 빈 원소가 섞이면 400을 돌려준다")
+    void search_rejectsBlankElementInCommaSeparated(String statuses) throws Exception {
+        mockMvc.perform(get("/api/v1/projects").param("statuses", statuses))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.isSuccess").value(false));
+    }
+
+    @Test
+    @DisplayName("반복 파라미터 statuses에 빈 값이 섞이면 400을 돌려준다")
+    void search_rejectsBlankElementInRepeatedParams() throws Exception {
+        mockMvc.perform(get("/api/v1/projects")
+                        .param("statuses", "")
+                        .param("statuses", "RECRUITING"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.isSuccess").value(false));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"CLOSED", "DEADLINE_PASSED", "DELETED", "RECRUITING,CLOSED", "NOT_A_STATUS"})
     @DisplayName("허용되지 않는 상태를 보내면 400을 돌려준다")
