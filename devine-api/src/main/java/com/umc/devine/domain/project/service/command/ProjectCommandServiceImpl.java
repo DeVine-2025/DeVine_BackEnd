@@ -130,6 +130,7 @@ public class ProjectCommandServiceImpl implements ProjectCommandService {
 
         project.updateContent(
                 request.title(),
+                request.summary(),
                 request.content()
         );
 

@@ -59,6 +59,10 @@ public class ProjectReqDTO {
             @Size(max = 100, message = "프로젝트 제목은 100자를 초과할 수 없습니다.")
             String title,
 
+            @Schema(description = "한 줄 소개 (선택, 최대 100자). 앞뒤 공백은 제거하고, 공백뿐이면 null로 저장합니다.", requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true, example = "GitHub 분석으로 딱 맞는 개발자를 찾아주는 매칭 서비스")
+            @Size(max = 100, message = "한 줄 소개는 100자를 초과할 수 없습니다.")
+            String summary,
+
             @Schema(description = "프로젝트 내용", requiredMode = Schema.RequiredMode.REQUIRED, example = "GitHub 분석 기반 개발자 매칭 서비스를 개발합니다.")
             @NotBlank(message = "프로젝트 내용은 필수입니다.")
             @Size(max = 5000, message = "프로젝트 내용은 5000자를 초과할 수 없습니다.")
@@ -67,7 +71,12 @@ public class ProjectReqDTO {
             @Schema(description = "프로젝트 대표사진 이미지 ID 목록 (최대 3개)", requiredMode = Schema.RequiredMode.NOT_REQUIRED, example = "[1, 2]")
             @Size(max = 3, message = "대표사진은 최대 3개까지 등록 가능합니다.")
             List<@Min(value = 1, message = "이미지 ID는 1 이상이어야 합니다.") Long> imageIds
-    ) {}
+    ) {
+        // 길이 검증이 정리된 값 기준으로 이뤄지도록 생성 시점에 정리한다
+        public CreateProjectReq {
+            summary = normalizeSummary(summary);
+        }
+    }
 
     @Builder
     public record UpdateProjectReq(
@@ -107,6 +116,10 @@ public class ProjectReqDTO {
             @Size(max = 100, message = "프로젝트 제목은 100자를 초과할 수 없습니다.")
             String title,
 
+            @Schema(description = "한 줄 소개 (선택, 최대 100자). 전체 교체 방식이라 null이거나 생략하면 기존 값을 삭제합니다. 앞뒤 공백은 제거하고, 공백뿐이면 null로 저장합니다.", requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true, example = "GitHub 분석으로 딱 맞는 개발자를 찾아주는 매칭 서비스")
+            @Size(max = 100, message = "한 줄 소개는 100자를 초과할 수 없습니다.")
+            String summary,
+
             @Schema(description = "프로젝트 내용", requiredMode = Schema.RequiredMode.REQUIRED, example = "GitHub 분석 기반 개발자 매칭 서비스를 개발합니다.")
             @NotBlank(message = "프로젝트 내용은 필수입니다.")
             @Size(max = 5000, message = "프로젝트 내용은 5000자를 초과할 수 없습니다.")
@@ -115,7 +128,21 @@ public class ProjectReqDTO {
             @Schema(description = "프로젝트 대표사진 이미지 ID 목록 (최대 3개)", requiredMode = Schema.RequiredMode.NOT_REQUIRED, example = "[1, 2]")
             @Size(max = 3, message = "대표사진은 최대 3개까지 등록 가능합니다.")
             List<@Min(value = 1, message = "이미지 ID는 1 이상이어야 합니다.") Long> imageIds
-    ) {}
+    ) {
+        // 길이 검증이 정리된 값 기준으로 이뤄지도록 생성 시점에 정리한다
+        public UpdateProjectReq {
+            summary = normalizeSummary(summary);
+        }
+    }
+
+    // 앞뒤 공백을 제거하고, 공백뿐이면 null로 바꾼다
+    private static String normalizeSummary(String summary) {
+        if (summary == null) {
+            return null;
+        }
+        String stripped = summary.strip();
+        return stripped.isEmpty() ? null : stripped;
+    }
 
     @Builder
     public record RecruitmentDTO(

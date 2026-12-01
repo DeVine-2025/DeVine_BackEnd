@@ -32,6 +32,10 @@ public class Project extends BaseEntity {
     @Column(name = "project_name", nullable = false, length = 255)
     private String name;
 
+    // 한 줄 소개. 없으면 null
+    @Column(name = "summary", length = 100)
+    private String summary;
+
     @Column(name = "project_content", nullable = false, columnDefinition = "TEXT")
     private String content;
 
@@ -147,8 +151,9 @@ public class Project extends BaseEntity {
         this.recruitmentDeadline = recruitmentDeadline;
     }
 
-    public void updateContent(String title, String content) {
+    public void updateContent(String title, String summary, String content) {
         this.name = title;
+        this.summary = summary;
         this.content = content;
     }
 
@@ -238,6 +243,7 @@ public class Project extends BaseEntity {
      * 이미지·모집 정보 등 연관 행은 호출하는 쪽에서 지운다.
      */
     public void eraseForDeletion() {
+        this.summary = null;
         this.content = "";
         this.location = "";
         this.status = ProjectStatus.DELETED;

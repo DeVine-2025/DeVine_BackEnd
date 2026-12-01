@@ -34,6 +34,7 @@ public class ProjectConverter {
                 .location(request.location())
                 .recruitmentDeadline(request.recruitmentDeadline())
                 .name(request.title())
+                .summary(request.summary())
                 .content(request.content())
                 .status(ProjectStatus.RECRUITING)
                 .images(new ArrayList<>())
