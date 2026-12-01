@@ -213,8 +213,11 @@ public class MemberQueryServiceImpl implements MemberQueryService {
 
         // 벡터 검색 가능한 경우에만 추천 결과 반환
         if (isVectorSearchAvailable(dto.projectId())) {
+            MemberRecommendRepository.DeveloperFilter filter = new MemberRecommendRepository.DeveloperFilter(
+                    dto.categories(), dto.techstackNames(), dto.positions());
             return executeVectorSearch(
-                    dto.projectId(), member.getId(), dto.toPageable().getPageNumber(), dto.toPageable().getPageSize());
+                    dto.projectId(), member.getId(), filter,
+                    dto.toPageable().getPageNumber(), dto.toPageable().getPageSize());
         }
 
         // 임베딩이 없으면 빈 배열 반환
@@ -259,15 +262,17 @@ public class MemberQueryServiceImpl implements MemberQueryService {
 
     /**
      * 벡터 검색을 실행하여 추천 개발자 목록 반환 (페이지네이션 포함)
+     * 필터는 쿼리 안에서 적용되므로 목록과 총 개수 모두 필터 결과 기준입니다.
      */
     private PagedResponse<MemberResDTO.RecommendedDeveloperDTO> executeVectorSearch(
-            Long projectId, Long currentMemberId, int page, int size) {
+            Long projectId, Long currentMemberId, MemberRecommendRepository.DeveloperFilter filter, int page, int size) {
 
         int offset = page * size;
-        List<Object[]> results = memberRecommendRepository.findRecommendedDevelopers(projectId, currentMemberId, size, offset);
+        List<Object[]> results = memberRecommendRepository.findRecommendedDevelopers(
+                projectId, currentMemberId, filter, size, offset);
 
         if (results.isEmpty()) {
-            long totalCount = memberRecommendRepository.countRecommendedDevelopers(projectId, currentMemberId);
+            long totalCount = memberRecommendRepository.countRecommendedDevelopers(projectId, currentMemberId, filter);
             Page<MemberResDTO.RecommendedDeveloperDTO> emptyPage = new PageImpl<>(
                     Collections.emptyList(), PageRequest.of(page, size), totalCount);
             return PagedResponse.of(emptyPage, Collections.emptyList());
@@ -324,7 +329,7 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 .filter(dto -> dto != null)
                 .toList();
 
-        long totalCount = memberRecommendRepository.countRecommendedDevelopers(projectId, currentMemberId);
+        long totalCount = memberRecommendRepository.countRecommendedDevelopers(projectId, currentMemberId, filter);
         Page<MemberResDTO.RecommendedDeveloperDTO> resultPage = new PageImpl<>(
                 developerDTOs, PageRequest.of(page, size), totalCount);
 
@@ -443,11 +448,14 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 ? request.categories() : null;
         List<TechName> techstackNames = request.techstackNames() != null && !request.techstackNames().isEmpty()
                 ? request.techstackNames() : null;
+        List<TechName> positions = request.positions() != null && !request.positions().isEmpty()
+                ? request.positions() : null;
 
         Page<Member> developerPage = memberRepository.findDevelopersByFilters(
                 viewer != null ? viewer.getId() : null,
                 categories,
                 techstackNames,
+                positions,
                 request.toPageable()
         );
 

@@ -54,6 +54,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -832,6 +833,75 @@ class MemberQueryServiceTest extends IntegrationTestSupport {
             // then
             assertThat(result.getContent()).isNotEmpty();
         }
+
+        @Test
+        @DisplayName("포지션은 보유 기술스택의 최상위 스택 기준으로 내려준다")
+        void searchDevelopers_positionsFromRootTechstack() {
+            // given
+            Member frontDev = saveDeveloper("posFront");
+            addTechstacks(frontDev, TechName.REACT);
+
+            Member fullstackDev = saveDeveloper("posFull");
+            addTechstacks(fullstackDev, TechName.REACT, TechName.JAVA, TechName.SPRINGBOOT);
+
+            Member rootOnlyDev = saveDeveloper("posRoot");
+            addTechstacks(rootOnlyDev, TechName.INFRA);
+
+            Member noStackDev = saveDeveloper("posNone");
+
+            MemberReqDTO.SearchDeveloperDTO dto = MemberReqDTO.SearchDeveloperDTO.builder()
+                    .page(1)
+                    .size(100)
+                    .build();
+
+            // when
+            PagedResponse<MemberResDTO.MemberListItemDTO> result = memberQueryService.searchDevelopers(null, dto);
+
+            // then
+            assertThat(findByNickname(result, frontDev).positions()).containsExactly(TechName.FRONTEND);
+            assertThat(findByNickname(result, fullstackDev).positions()).containsExactly(TechName.BACKEND, TechName.FRONTEND);
+            assertThat(findByNickname(result, rootOnlyDev).positions()).containsExactly(TechName.INFRA);
+            assertThat(findByNickname(result, noStackDev).positions()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("포지션 필터는 하위 기술스택만 가진 개발자도 포함한다")
+        void searchDevelopers_positionFilter() {
+            // given
+            Member frontDev = saveDeveloper("filterFront");
+            addTechstacks(frontDev, TechName.REACT);
+
+            Member backDev = saveDeveloper("filterBack");
+            addTechstacks(backDev, TechName.JAVA);
+
+            Member rootFrontDev = saveDeveloper("filterRootFront");
+            addTechstacks(rootFrontDev, TechName.FRONTEND);
+
+            MemberReqDTO.SearchDeveloperDTO dto = MemberReqDTO.SearchDeveloperDTO.builder()
+                    .positions(List.of(TechName.FRONTEND))
+                    .page(1)
+                    .size(100)
+                    .build();
+
+            // when
+            PagedResponse<MemberResDTO.MemberListItemDTO> result = memberQueryService.searchDevelopers(null, dto);
+
+            // then
+            assertThat(result.getContent())
+                    .extracting(dev -> dev.member().nickname())
+                    .contains("filterFront", "filterRootFront")
+                    .doesNotContain("filterBack", "testuser");
+            assertThat(result.getContent())
+                    .allSatisfy(dev -> assertThat(dev.positions()).contains(TechName.FRONTEND));
+        }
+
+        private MemberResDTO.MemberListItemDTO findByNickname(
+                PagedResponse<MemberResDTO.MemberListItemDTO> result, Member member) {
+            return result.getContent().stream()
+                    .filter(dev -> dev.member().nickname().equals(member.getNickname()))
+                    .findFirst()
+                    .orElseThrow();
+        }
     }
 
     @Nested
@@ -1190,6 +1260,198 @@ class MemberQueryServiceTest extends IntegrationTestSupport {
             System.out.println("techstackScorePercent: " + dev.techstackScorePercent());
             System.out.println("domainMatch: " + dev.domainMatch());
         }
+
+        @Test
+        @DisplayName("추천 응답에 포지션이 포함된다")
+        void vectorSearch_includesPositions() {
+            // given
+            Project project = saveRecommendableProject();
+            Member developer = saveRecommendableDeveloper("vecPosDev", testCategory, TechName.JAVA, TechName.REACT);
+
+            // when
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> result =
+                    memberQueryService.findRecommendedDevelopers(testMember, recommendRequest(project).build());
+            List<MemberResDTO.RecommendedDeveloperDTO> preview =
+                    memberQueryService.findRecommendedDevelopersPreview(testMember, project.getId(), 5);
+
+            // then
+            assertThat(findRecommended(result.getContent(), developer).positions())
+                    .containsExactly(TechName.BACKEND, TechName.FRONTEND);
+            assertThat(findRecommended(preview, developer).positions())
+                    .containsExactly(TechName.BACKEND, TechName.FRONTEND);
+        }
+
+        @Test
+        @DisplayName("카테고리, 기술스택, 포지션 필터를 적용하고 총 개수도 필터 결과 기준이다")
+        void vectorSearch_appliesFilters() {
+            // given
+            Category fintech = categoryRepository.findByGenre(CategoryGenre.FINTECH).orElseThrow();
+            Project project = saveRecommendableProject();
+
+            Member javaDev = saveRecommendableDeveloper("vecJavaDev", testCategory, TechName.JAVA);
+            Member springDev = saveRecommendableDeveloper("vecSpringDev", fintech, TechName.SPRINGBOOT);
+            Member fullstackDev = saveRecommendableDeveloper("vecFullDev", fintech, TechName.JAVA, TechName.REACT);
+
+            // when
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> noFilter = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).build());
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> byCategory = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).categories(List.of(CategoryGenre.HEALTHCARE)).build());
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> byTechstack = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).techstackNames(List.of(TechName.SPRINGBOOT)).build());
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> byPosition = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).positions(List.of(TechName.FRONTEND)).build());
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> combined = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project)
+                            .categories(List.of(CategoryGenre.FINTECH))
+                            .techstackNames(List.of(TechName.JAVA))
+                            .build());
+
+            // then
+            assertThat(noFilter.getContent()).extracting(dev -> dev.member().nickname())
+                    .containsExactlyInAnyOrder(javaDev.getNickname(), springDev.getNickname(), fullstackDev.getNickname());
+            assertThat(noFilter.getTotalElements()).isEqualTo(3);
+
+            assertThat(byCategory.getContent()).extracting(dev -> dev.member().nickname())
+                    .containsExactly(javaDev.getNickname());
+            assertThat(byCategory.getTotalElements()).isEqualTo(1);
+
+            assertThat(byTechstack.getContent()).extracting(dev -> dev.member().nickname())
+                    .containsExactly(springDev.getNickname());
+            assertThat(byTechstack.getTotalElements()).isEqualTo(1);
+
+            assertThat(byPosition.getContent()).extracting(dev -> dev.member().nickname())
+                    .containsExactly(fullstackDev.getNickname());
+            assertThat(byPosition.getTotalElements()).isEqualTo(1);
+
+            assertThat(combined.getContent()).extracting(dev -> dev.member().nickname())
+                    .containsExactly(fullstackDev.getNickname());
+            assertThat(combined.getTotalElements()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("필터 적용 후 페이지 정보도 필터 결과 기준이다")
+        void vectorSearch_filterPaging() {
+            // given
+            Project project = saveRecommendableProject();
+            saveRecommendableDeveloper("vecPageDev1", testCategory, TechName.JAVA);
+            saveRecommendableDeveloper("vecPageDev2", testCategory, TechName.JAVA);
+            saveRecommendableDeveloper("vecPageDev3", testCategory, TechName.JAVA);
+            saveRecommendableDeveloper("vecPageOther", testCategory, TechName.SPRINGBOOT);
+
+            // when
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> firstPage = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).techstackNames(List.of(TechName.JAVA)).page(1).size(2).build());
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> secondPage = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).techstackNames(List.of(TechName.JAVA)).page(2).size(2).build());
+
+            // then
+            assertThat(firstPage.getContent()).hasSize(2);
+            assertThat(secondPage.getContent()).hasSize(1);
+            assertThat(firstPage.getTotalElements()).isEqualTo(3);
+            assertThat(firstPage.getTotalPages()).isEqualTo(2);
+            assertThat(secondPage.getContent()).extracting(dev -> dev.member().nickname())
+                    .doesNotContain("vecPageOther");
+        }
+
+        /** BACKEND 포지션을 모집 중이고 임베딩이 있는 testMember 소유 프로젝트 */
+        private Project saveRecommendableProject() {
+            Project project = projectRepository.save(Project.builder()
+                    .name("필터테스트 프로젝트")
+                    .content("필터 테스트 내용")
+                    .status(ProjectStatus.RECRUITING)
+                    .projectField(ProjectField.WEB)
+                    .mode(ProjectMode.ONLINE)
+                    .durationRange(DurationRange.ONE_TO_THREE)
+                    .location("서울")
+                    .recruitmentDeadline(LocalDate.now().plusDays(30))
+                    .category(testCategory)
+                    .member(testMember)
+                    .build());
+
+            ProjectRequirementMember prm = projectRequirementMemberRepository.save(ProjectRequirementMember.builder()
+                    .project(project)
+                    .part(ProjectPart.BACKEND)
+                    .requirementNum(5)
+                    .currentCount(0)
+                    .build());
+            projectRequirementTechstackRepository.save(ProjectRequirementTechstack.builder()
+                    .requirement(prm)
+                    .techstack(javaTechstack)
+                    .build());
+
+            projectEmbeddingRepository.save(ProjectEmbedding.builder()
+                    .project(project)
+                    .embedding(filledVector(0.4f))
+                    .status(EmbeddingStatus.SUCCESS)
+                    .build());
+            return project;
+        }
+
+        /** 리포트 임베딩이 있어 추천 대상이 되는 개발자. BACKEND 모집에 걸리려면 BACKEND 계열 스택이 필요하다. */
+        private Member saveRecommendableDeveloper(String nickname, Category category, TechName... techNames) {
+            Member developer = saveDeveloper(nickname);
+            memberCategoryRepository.save(MemberCategory.builder().member(developer).category(category).build());
+            addTechstacks(developer, techNames);
+
+            GitRepoUrl gitRepoUrl = gitRepoUrlRepository.save(GitRepoUrl.builder()
+                    .member(developer)
+                    .gitUrl("https://github.com/" + nickname + "/repo")
+                    .gitDescription("Filter repo")
+                    .build());
+            DevReport devReport = devReportRepository.save(DevReport.builder()
+                    .gitRepoUrl(gitRepoUrl)
+                    .content("{\"summary\": \"filter test\"}")
+                    .reportType(ReportType.MAIN)
+                    .build());
+            reportEmbeddingRepository.save(ReportEmbedding.builder()
+                    .devReport(devReport)
+                    .embedding(filledVector(0.4f))
+                    .status(EmbeddingStatus.SUCCESS)
+                    .build());
+            return developer;
+        }
+
+        private MemberReqDTO.RecommendDeveloperDTO.RecommendDeveloperDTOBuilder recommendRequest(Project project) {
+            return MemberReqDTO.RecommendDeveloperDTO.builder()
+                    .projectId(project.getId())
+                    .page(1)
+                    .size(10);
+        }
+
+        private MemberResDTO.RecommendedDeveloperDTO findRecommended(
+                List<MemberResDTO.RecommendedDeveloperDTO> developers, Member member) {
+            return developers.stream()
+                    .filter(dev -> dev.member().nickname().equals(member.getNickname()))
+                    .findFirst()
+                    .orElseThrow();
+        }
+
+        private float[] filledVector(float value) {
+            float[] vector = new float[1536];
+            Arrays.fill(vector, value);
+            return vector;
+        }
     }
 
+    private Member saveDeveloper(String nickname) {
+        return memberRepository.save(Member.builder()
+                .clerkId("clerk_" + nickname)
+                .name("테스트개발자")
+                .nickname(nickname)
+                .mainType(MemberMainType.DEVELOPER)
+                .disclosure(true)
+                .used(MemberStatus.ACTIVE)
+                .build());
+    }
+
+    private void addTechstacks(Member member, TechName... techNames) {
+        for (TechName techName : techNames) {
+            devTechstackRepository.save(DevTechstack.builder()
+                    .member(member)
+                    .techstack(techstackRepository.findByName(techName).orElseThrow())
+                    .source(TechstackSource.MANUAL)
+                    .build());
+        }
+    }
 }

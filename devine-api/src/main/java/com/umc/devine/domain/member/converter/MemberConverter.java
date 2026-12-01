@@ -1,7 +1,9 @@
 package com.umc.devine.domain.member.converter;
 
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.umc.devine.domain.category.entity.Category;
@@ -21,10 +23,13 @@ import com.umc.devine.domain.member.exception.MemberException;
 import com.umc.devine.domain.member.exception.code.MemberErrorReason;
 import com.umc.devine.domain.techstack.entity.Techstack;
 import com.umc.devine.domain.techstack.entity.mapping.DevTechstack;
+import com.umc.devine.domain.techstack.enums.TechName;
 import com.umc.devine.domain.techstack.enums.TechstackSource;
 import com.umc.devine.global.security.ClerkPrincipal;
 
 public class MemberConverter {
+
+    private static final Set<TechName> POSITIONS = EnumSet.of(TechName.BACKEND, TechName.FRONTEND, TechName.INFRA);
 
     //회원가입 관련 Converter
 
@@ -209,7 +214,30 @@ public class MemberConverter {
                 .member(memberDTO)
                 .domains(domains)
                 .techstacks(techstacks)
+                .positions(toPositions(devTechstacks))
                 .build();
+    }
+
+    /**
+     * 보유 기술스택의 최상위 스택 중 포지션(BACKEND, FRONTEND, INFRA)만 모아 반환한다.
+     * 추천 쿼리의 포지션 조건과 같은 기준이라 REACT만 가진 개발자도 FRONTEND로 잡힌다.
+     * 순서는 TechName 선언 순서, 중복은 제거한다.
+     */
+    public static List<TechName> toPositions(List<DevTechstack> devTechstacks) {
+        return devTechstacks.stream()
+                .map(dt -> toRootTechstack(dt.getTechstack()).getName())
+                .filter(POSITIONS::contains)
+                .distinct()
+                .sorted()
+                .toList();
+    }
+
+    private static Techstack toRootTechstack(Techstack techstack) {
+        Techstack root = techstack;
+        while (root.getParentStack() != null) {
+            root = root.getParentStack();
+        }
+        return root;
     }
 
     public static MemberResDTO.MemberDetailDTO toOwnerDetailDTO(Member member) {
@@ -277,6 +305,7 @@ public class MemberConverter {
                 .member(memberDTO)
                 .domains(domains)
                 .techstacks(techstacks)
+                .positions(toPositions(devTechstacks))
                 .totalScore(totalScore)
                 .similarityScorePercent(similarityScorePercent)
                 .techstackScorePercent(techstackScorePercent)
