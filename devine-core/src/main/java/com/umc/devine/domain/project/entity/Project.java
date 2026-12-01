@@ -32,8 +32,8 @@ public class Project extends BaseEntity {
     @Column(name = "project_name", nullable = false, length = 255)
     private String name;
 
-    // 한 줄 소개. 없으면 null
-    @Column(name = "summary", length = 100)
+    // 한 줄 소개. 없으면 null. 최대 길이(100자)는 요청 검증에서 제한한다
+    @Column(name = "summary", length = 255)
     private String summary;
 
     @Column(name = "project_content", nullable = false, columnDefinition = "TEXT")
