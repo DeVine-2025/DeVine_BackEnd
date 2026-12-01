@@ -7,6 +7,7 @@ import com.umc.devine.domain.project.enums.ProjectPart;
 import com.umc.devine.domain.project.enums.ProjectField;
 import com.umc.devine.domain.project.enums.ProjectStatus;
 import com.umc.devine.domain.techstack.enums.TechName;
+import com.umc.devine.global.validation.annotation.ListableProjectStatuses;
 import com.umc.devine.global.validation.annotation.ValidPage;
 import com.umc.devine.global.dto.PageRequest;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -150,6 +151,10 @@ public class ProjectReqDTO {
 
             @Schema(description = "예상 기간 목록 (UNDER_ONE, ONE_TO_THREE, THREE_TO_SIX, SIX_PLUS), 복수 선택 가능", nullable = true, example = "[\"ONE_TO_THREE\", \"THREE_TO_SIX\"]")
             List<DurationRange> durationRanges,
+
+            @Schema(description = "프로젝트 상태 목록 (RECRUITING, IN_PROGRESS, COMPLETED), 복수 선택 가능. 생략하거나 비우면 세 상태 전부. 그 외 상태는 400", nullable = true, example = "[\"RECRUITING\", \"IN_PROGRESS\"]")
+            @ListableProjectStatuses
+            List<ProjectStatus> statuses,
 
             @Schema(description = "페이지 번호 (1부터 시작)", nullable = true, defaultValue = "1", example = "1")
             @ValidPage
