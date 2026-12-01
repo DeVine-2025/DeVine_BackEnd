@@ -13,11 +13,13 @@ import org.springframework.web.client.RestClient;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Component
 public class ClerkApiClient {
 
     private static final String CLERK_API_BASE_URL = "https://api.clerk.com/v1";
+    private static final Set<String> GITHUB_PROVIDERS = Set.of("oauth_github", "github");
 
     private final RestClient restClient;
     private final RestClient externalApiRestClient;
@@ -132,6 +134,53 @@ public class ClerkApiClient {
                 .map(entry -> entry.get("email_address"))
                 .filter(String.class::isInstance)
                 .map(String.class::cast)
+                .findFirst();
+    }
+
+    /**
+     * Clerk 사용자 정보에 연결된 GitHub 계정의 username 조회
+     * external_accounts 중 GitHub 계정의 username을 반환하고, 계정이 없거나 username이 비어 있으면 빈 값을 반환한다.
+     *
+     * @param clerkUserId Clerk 사용자 ID (user_xxx 형식)
+     * @throws IllegalStateException Clerk API 호출 실패 시
+     */
+    public Optional<String> findGitHubUsername(String clerkUserId) {
+        String clerkSecretKey = env.getProperty("clerk.secret-key");
+        String url = CLERK_API_BASE_URL + "/users/" + clerkUserId;
+
+        Map<String, Object> user;
+        try {
+            user = externalApiRestClient.get()
+                    .uri(url)
+                    .header("Authorization", "Bearer " + clerkSecretKey)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+        } catch (Exception e) {
+            throw new IllegalStateException("Clerk 사용자 조회 실패: " + e.getMessage(), e);
+        }
+        return extractGitHubUsername(user);
+    }
+
+    /**
+     * Clerk 사용자 응답에서 GitHub 외부 계정의 username을 꺼낸다.
+     */
+    @SuppressWarnings("unchecked")
+    static Optional<String> extractGitHubUsername(Map<String, Object> user) {
+        if (user == null || !(user.get("external_accounts") instanceof List<?> accounts)) {
+            return Optional.empty();
+        }
+
+        // 백엔드 API의 provider 값은 oauth_github 형태다. (프론트 SDK는 oauth_ 접두사를 떼고 github로 노출)
+        // 응답 형식이 바뀌어도 놓치지 않도록 접두사 없는 github도 함께 허용한다.
+        return accounts.stream()
+                .filter(Map.class::isInstance)
+                .map(account -> (Map<String, Object>) account)
+                .filter(account -> account.get("provider") instanceof String provider
+                        && GITHUB_PROVIDERS.contains(provider))
+                .map(account -> account.get("username"))
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .filter(username -> !username.isBlank())
                 .findFirst();
     }
 
