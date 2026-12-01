@@ -7,6 +7,7 @@ import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.repository.MemberRepository;
+import com.umc.devine.domain.member.service.MemberBlockService;
 import com.umc.devine.domain.project.dto.ProjectReqDTO;
 import com.umc.devine.domain.project.dto.ProjectResDTO;
 import com.umc.devine.domain.project.entity.Project;
@@ -24,8 +25,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import jakarta.persistence.EntityManager;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,6 +50,12 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
 
     @Autowired
     private ProjectRequirementMemberRepository requirementMemberRepository;
+
+    @Autowired
+    private MemberBlockService memberBlockService;
+
+    @Autowired
+    private EntityManager entityManager;
 
     private Member pmMember;
     private Category ecommerceCategory;
@@ -96,6 +105,16 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
                 .category(ecommerceCategory)
                 .member(pmMember)
                 .build());
+    }
+
+    // created_at은 감사(auditing)로 채워지고 수정이 막혀 있어, 등록 시각을 지정하려면 직접 갱신해야 한다
+    private void setCreatedAt(Project project, LocalDateTime createdAt) {
+        entityManager.flush();
+        entityManager.createNativeQuery("UPDATE project SET created_at = :createdAt WHERE project_id = :id")
+                .setParameter("createdAt", createdAt)
+                .setParameter("id", project.getId())
+                .executeUpdate();
+        entityManager.clear();
     }
 
     private ProjectReqDTO.SearchProjectReq search(List<ProjectStatus> statuses, int page, int size) {
@@ -359,6 +378,96 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
         }
 
         @Test
+        @DisplayName("모집 마감일이 오늘인 모집 중 프로젝트는 나온다")
+        void searchProjects_recruitingDeadlineToday() {
+            // given
+            createProject("오늘 마감 모집 중", ProjectStatus.RECRUITING, LocalDate.now());
+
+            // when
+            ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, search(null, 1, 20));
+
+            // then
+            assertThat(titles(result)).contains("오늘 마감 모집 중");
+        }
+
+        @Test
+        @DisplayName("statuses로 모집 중만 골라도 마감일이 지난 모집 중은 빠진다")
+        void searchProjects_recruitingStatusStillAppliesDeadline() {
+            // given
+            createProject("마감일 지난 모집 중", ProjectStatus.RECRUITING, LocalDate.now().minusDays(1));
+
+            // when
+            ProjectResDTO.SearchProjectsRes onlyRecruiting = projectQueryService.searchProjects(null,
+                    search(List.of(ProjectStatus.RECRUITING), 1, 20));
+            ProjectResDTO.SearchProjectsRes withInProgress = projectQueryService.searchProjects(null,
+                    search(List.of(ProjectStatus.RECRUITING, ProjectStatus.IN_PROGRESS), 1, 20));
+
+            // then
+            assertThat(onlyRecruiting.projects().getTotalElements()).isEqualTo(3);
+            assertThat(titles(onlyRecruiting)).doesNotContain("마감일 지난 모집 중");
+            assertThat(withInProgress.projects().getTotalElements()).isEqualTo(4);
+            assertThat(titles(withInProgress)).doesNotContain("마감일 지난 모집 중");
+        }
+
+        @Test
+        @DisplayName("관리자 비노출·신고 블라인드된 진행 중·완료 프로젝트도 나오지 않는다")
+        void searchProjects_excludeAdminHiddenAndReportBlinded() {
+            // given
+            Project adminHidden = createProject("관리자 비노출 진행 중", ProjectField.WEB,
+                    ecommerceCategory, ProjectStatus.IN_PROGRESS);
+            adminHidden.changeVisibilityByAdmin(false, pmMember, LocalDateTime.now());
+            Project blinded = createProject("신고 블라인드 완료", ProjectField.WEB,
+                    ecommerceCategory, ProjectStatus.COMPLETED);
+            blinded.changeReportBlind(true, LocalDateTime.now());
+
+            // when
+            ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, search(null, 1, 20));
+
+            // then
+            assertThat(result.projects().getTotalElements()).isEqualTo(5);
+            assertThat(titles(result)).doesNotContain("관리자 비노출 진행 중", "신고 블라인드 완료");
+        }
+
+        @Test
+        @DisplayName("차단 관계인 작성자의 진행 중·완료 프로젝트는 건수에서도 빠진다")
+        void searchProjects_excludeBlockedOwnerInAllStatuses() {
+            // given
+            Member viewer = memberRepository.save(Member.builder()
+                    .clerkId("clerk_viewer_query")
+                    .name("조회자")
+                    .nickname("viewerquery")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .disclosure(true)
+                    .used(MemberStatus.ACTIVE)
+                    .build());
+            memberBlockService.block(viewer, pmMember.getNickname());
+
+            // when
+            ProjectResDTO.SearchProjectsRes blockedView = projectQueryService.searchProjects(viewer, search(null, 1, 20));
+            ProjectResDTO.SearchProjectsRes blockedViewByStatus = projectQueryService.searchProjects(viewer,
+                    search(List.of(ProjectStatus.IN_PROGRESS, ProjectStatus.COMPLETED), 1, 20));
+            ProjectResDTO.SearchProjectsRes anonymousView = projectQueryService.searchProjects(null, search(null, 1, 20));
+
+            // then
+            assertThat(blockedView.projects().getTotalElements()).isZero();
+            assertThat(blockedViewByStatus.projects().getTotalElements()).isZero();
+            assertThat(anonymousView.projects().getTotalElements()).isEqualTo(5);
+        }
+
+        @Test
+        @DisplayName("statuses로 좁힌 건수 기준으로 전체 건수와 페이지 수를 계산한다")
+        void searchProjects_totalsFollowStatuses() {
+            // when
+            ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null,
+                    search(List.of(ProjectStatus.RECRUITING), 1, 2));
+
+            // then
+            assertThat(result.projects().getContent()).hasSize(2);
+            assertThat(result.projects().getTotalElements()).isEqualTo(3);
+            assertThat(result.projects().getTotalPages()).isEqualTo(2);
+        }
+
+        @Test
         @DisplayName("statuses로 상태를 좁힌다")
         void searchProjects_byStatuses() {
             // when
@@ -440,6 +549,41 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
             assertThat(first.projects().getTotalElements()).isEqualTo(6);
             assertThat(titles(first)).containsExactly("모집 2", "모집 1", "진행 2", "진행 1");
             assertThat(titles(second)).containsExactly("완료 2", "완료 1");
+        }
+
+        @Test
+        @DisplayName("같은 상태 안의 순서는 id가 아니라 등록 시각을 따른다")
+        void searchProjects_newestByCreatedAtNotId() {
+            // given: 먼저 만든(id가 작은) 프로젝트의 등록 시각을 가장 최근으로 바꾼다
+            Project oldestId = projectRepository.findAll().stream()
+                    .filter(p -> p.getName().equals("모집 1")).findFirst().orElseThrow();
+            setCreatedAt(oldestId, LocalDateTime.now().plusDays(1));
+
+            // when
+            ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, search(null, 1, 20));
+
+            // then
+            assertThat(titles(result))
+                    .containsExactly("모집 1", "모집 2", "진행 2", "진행 1", "완료 2", "완료 1");
+        }
+
+        @Test
+        @DisplayName("등록 시각이 같으면 id가 큰 순으로 고정돼 한 건씩 넘겨도 겹치거나 빠지지 않는다")
+        void searchProjects_sameCreatedAtOrderedById() {
+            // given
+            LocalDateTime sameTime = LocalDateTime.now().minusDays(1).withNano(0);
+            List<Project> all = projectRepository.findAll().stream()
+                    .filter(p -> p.getMember().getId().equals(pmMember.getId())).toList();
+            all.forEach(project -> setCreatedAt(project, sameTime));
+
+            // when
+            List<String> paged = new java.util.ArrayList<>();
+            for (int page = 1; page <= 6; page++) {
+                paged.addAll(titles(projectQueryService.searchProjects(null, search(null, page, 1))));
+            }
+
+            // then
+            assertThat(paged).containsExactly("모집 2", "모집 1", "진행 2", "진행 1", "완료 2", "완료 1");
         }
 
         @Test
