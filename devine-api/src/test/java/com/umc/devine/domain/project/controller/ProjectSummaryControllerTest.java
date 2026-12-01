@@ -95,6 +95,7 @@ class ProjectSummaryControllerTest extends ControllerIntegrationTestSupport {
         String response = mockMvc.perform(post("/api/v1/projects").with(authentication(auth))
                         .contentType(MediaType.APPLICATION_JSON).content(bodyWithSummary("  " + SUMMARY + "  ")))
                 .andExpect(status().is2xxSuccessful())
+                .andExpect(jsonPath("$.result.summary").value(SUMMARY))
                 .andReturn().getResponse().getContentAsString();
         long projectId = objectMapper.readTree(response).path("result").path("projectId").asLong();
 

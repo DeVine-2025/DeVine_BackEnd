@@ -58,6 +58,9 @@ public class ProjectResDTO {
             @Schema(description = "프로젝트 제목", example = "AI 기반 협업 플랫폼")
             String title,
 
+            @Schema(description = "한 줄 소개 (없으면 null)", nullable = true, example = "GitHub 분석으로 딱 맞는 개발자를 찾아주는 매칭 서비스")
+            String summary,
+
             @Schema(description = "프로젝트 내용", example = "GitHub 분석 기반 개발자 매칭 서비스를 개발합니다.")
             String content,
 

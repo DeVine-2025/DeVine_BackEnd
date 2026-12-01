@@ -82,6 +82,7 @@ public class ProjectConverter {
                 .recruitmentDeadline(project.getRecruitmentDeadline())
                 .daysUntilDeadline(calculateDaysUntilDeadline(project.getRecruitmentDeadline()))
                 .title(project.getTitle())
+                .summary(project.getSummary())
                 .content(project.getContent())
                 .status(project.getStatus())
                 .creatorId(project.getMember().getId())

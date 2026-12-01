@@ -297,13 +297,15 @@ class ProjectCommandServiceTest extends IntegrationTestSupport {
         }
 
         @Test
-        @DisplayName("등록 시 한 줄 소개를 저장한다")
+        @DisplayName("등록 시 한 줄 소개를 저장하고 응답에 돌려준다")
         void createProject_savesSummary() {
             // when
-            Long projectId = createProjectWithSummary("딱 맞는 개발자를 찾아주는 매칭 서비스");
+            ProjectResDTO.CreateProjectRes result = projectCommandService.createProject(
+                    pmMember, createValidRequest(null, "  딱 맞는 개발자를 찾아주는 매칭 서비스  "));
 
             // then
-            assertThat(storedSummary(projectId)).isEqualTo("딱 맞는 개발자를 찾아주는 매칭 서비스");
+            assertThat(result.summary()).isEqualTo("딱 맞는 개발자를 찾아주는 매칭 서비스");
+            assertThat(storedSummary(result.projectId())).isEqualTo("딱 맞는 개발자를 찾아주는 매칭 서비스");
         }
 
         @Test
