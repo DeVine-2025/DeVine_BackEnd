@@ -3,6 +3,7 @@ package com.umc.devine.domain.project.service.query;
 import com.umc.devine.domain.category.entity.Category;
 import com.umc.devine.domain.category.enums.CategoryGenre;
 import com.umc.devine.domain.category.repository.CategoryRepository;
+import com.umc.devine.domain.member.entity.GitRepoUrl;
 import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
@@ -11,12 +12,20 @@ import com.umc.devine.domain.member.service.MemberBlockService;
 import com.umc.devine.domain.project.dto.ProjectReqDTO;
 import com.umc.devine.domain.project.dto.ProjectResDTO;
 import com.umc.devine.domain.project.entity.Project;
+import com.umc.devine.domain.project.entity.ProjectEmbedding;
 import com.umc.devine.domain.project.entity.ProjectRequirementMember;
 import com.umc.devine.domain.project.enums.*;
 import com.umc.devine.domain.project.exception.ProjectException;
 import com.umc.devine.domain.project.repository.ProjectRepository;
 import com.umc.devine.domain.project.repository.ProjectRequirementMemberRepository;
+import com.umc.devine.domain.report.entity.DevReport;
+import com.umc.devine.domain.report.entity.ReportEmbedding;
+import com.umc.devine.domain.report.enums.ReportType;
+import com.umc.devine.domain.techstack.entity.mapping.DevTechstack;
 import com.umc.devine.domain.techstack.enums.TechName;
+import com.umc.devine.domain.techstack.enums.TechstackSource;
+import com.umc.devine.domain.techstack.repository.TechstackRepository;
+import com.umc.devine.global.enums.EmbeddingStatus;
 import com.umc.devine.global.dto.PagedResponse;
 import com.umc.devine.support.IntegrationTestSupport;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +42,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 class ProjectQueryServiceTest extends IntegrationTestSupport {
 
@@ -53,6 +63,9 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
 
     @Autowired
     private MemberBlockService memberBlockService;
+
+    @Autowired
+    private TechstackRepository techstackRepository;
 
     @Autowired
     private EntityManager entityManager;
@@ -102,6 +115,22 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
                 .durationRange(DurationRange.ONE_TO_THREE)
                 .location("온라인")
                 .recruitmentDeadline(recruitmentDeadline)
+                .category(ecommerceCategory)
+                .member(pmMember)
+                .build());
+    }
+
+    private Project createProjectWithSummary(String name, String summary) {
+        return projectRepository.save(Project.builder()
+                .name(name)
+                .summary(summary)
+                .content(name + " 내용")
+                .status(ProjectStatus.RECRUITING)
+                .projectField(ProjectField.WEB)
+                .mode(ProjectMode.ONLINE)
+                .durationRange(DurationRange.ONE_TO_THREE)
+                .location("온라인")
+                .recruitmentDeadline(LocalDate.now().plusDays(30))
                 .category(ecommerceCategory)
                 .member(pmMember)
                 .build());
@@ -702,6 +731,149 @@ class ProjectQueryServiceTest extends IntegrationTestSupport {
             // then
             assertThat(result.projects().getContent()).hasSize(1);
             assertThat(result.projects().getContent().get(0).title()).isEqualTo("노출 프로젝트");
+        }
+    }
+
+    @Nested
+    @DisplayName("프로젝트 한 줄 소개 조회")
+    class ProjectSummaryTest {
+
+        private static final String SUMMARY = "딱 맞는 개발자를 찾아주는 매칭 서비스";
+
+        private ProjectResDTO.ProjectSummary findById(List<ProjectResDTO.ProjectSummary> projects, Long projectId) {
+            return projects.stream()
+                    .filter(p -> p.projectId().equals(projectId))
+                    .findFirst()
+                    .orElseThrow();
+        }
+
+        // 벡터 추천 대상이 되도록 개발자 리포트 임베딩과 프로젝트 임베딩을 같은 벡터로 만든다
+        private Member createDeveloperMatchedTo(Project project) {
+            Member developer = memberRepository.save(Member.builder()
+                    .clerkId("clerk_dev_summary")
+                    .name("추천개발자")
+                    .nickname("devsummary")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .disclosure(true)
+                    .used(MemberStatus.ACTIVE)
+                    .build());
+
+            float[] vector = new float[1536];
+            vector[0] = 1;
+
+            GitRepoUrl repo = GitRepoUrl.builder()
+                    .member(developer)
+                    .gitUrl("https://github.com/example/summary")
+                    .build();
+            entityManager.persist(repo);
+            DevReport report = DevReport.builder()
+                    .gitRepoUrl(repo)
+                    .reportType(ReportType.MAIN)
+                    .content("{}")
+                    .build();
+            entityManager.persist(report);
+            entityManager.persist(ReportEmbedding.builder()
+                    .devReport(report)
+                    .embedding(vector)
+                    .status(EmbeddingStatus.SUCCESS)
+                    .build());
+            entityManager.persist(ProjectEmbedding.builder()
+                    .project(project)
+                    .embedding(vector)
+                    .status(EmbeddingStatus.SUCCESS)
+                    .build());
+            entityManager.persist(ProjectRequirementMember.builder()
+                    .project(project)
+                    .part(ProjectPart.BACKEND)
+                    .requirementNum(1)
+                    .build());
+            entityManager.persist(DevTechstack.builder()
+                    .member(developer)
+                    .techstack(techstackRepository.findByName(TechName.BACKEND).orElseThrow())
+                    .source(TechstackSource.MANUAL)
+                    .build());
+            entityManager.flush();
+            entityManager.clear();
+            return developer;
+        }
+
+        @Test
+        @DisplayName("상세 조회에 한 줄 소개가 포함된다")
+        void getProjectDetail_returnsSummary() {
+            // given
+            Project project = createProjectWithSummary("소개 있는 프로젝트", SUMMARY);
+
+            // when
+            ProjectResDTO.UpdateProjectRes result = projectQueryService.getProjectDetail(null, project.getId());
+
+            // then
+            assertThat(result.summary()).isEqualTo(SUMMARY);
+        }
+
+        @Test
+        @DisplayName("한 줄 소개가 없는 기존 프로젝트는 상세와 목록에서 null을 반환한다")
+        void legacyProject_returnsNullSummary() {
+            // given
+            Project project = createProject("기존 프로젝트", ProjectField.WEB,
+                    ecommerceCategory, ProjectStatus.RECRUITING);
+            ProjectReqDTO.SearchProjectReq request = ProjectReqDTO.SearchProjectReq.builder().build();
+
+            // when
+            ProjectResDTO.UpdateProjectRes detail = projectQueryService.getProjectDetail(null, project.getId());
+            ProjectResDTO.SearchProjectsRes search = projectQueryService.searchProjects(null, request);
+
+            // then
+            assertThat(detail.summary()).isNull();
+            assertThat(findById(search.projects().getContent(), project.getId()).summary()).isNull();
+        }
+
+        @Test
+        @DisplayName("탐색 목록에 한 줄 소개가 포함된다")
+        void searchProjects_returnsSummary() {
+            // given
+            Project project = createProjectWithSummary("소개 있는 프로젝트", SUMMARY);
+            ProjectReqDTO.SearchProjectReq request = ProjectReqDTO.SearchProjectReq.builder().build();
+
+            // when
+            ProjectResDTO.SearchProjectsRes result = projectQueryService.searchProjects(null, request);
+
+            // then
+            assertThat(findById(result.projects().getContent(), project.getId()).summary()).isEqualTo(SUMMARY);
+        }
+
+        @Test
+        @DisplayName("주간 베스트 목록에 한 줄 소개가 포함된다")
+        void getWeeklyBestProjects_returnsSummary() {
+            // given
+            Project project = createProjectWithSummary("소개 있는 프로젝트", SUMMARY);
+
+            // when
+            ProjectResDTO.WeeklyBestProjectsRes result = projectQueryService.getWeeklyBestProjects(null);
+
+            // then
+            assertThat(findById(result.projects(), project.getId()).summary()).isEqualTo(SUMMARY);
+        }
+
+        @Test
+        @DisplayName("추천 목록과 추천 미리보기에 한 줄 소개가 포함된다")
+        void recommendedProjects_returnSummary() {
+            // given
+            Project project = createProjectWithSummary("소개 있는 프로젝트", SUMMARY);
+            Member developer = createDeveloperMatchedTo(project);
+
+            // when
+            ProjectResDTO.RecommendedProjectsRes recommended = projectQueryService.getRecommendedProjects(
+                    developer, ProjectReqDTO.RecommendProjectsReq.builder().build());
+            ProjectResDTO.RecommendedProjectsRes preview = projectQueryService.getRecommendedProjectsPreview(
+                    developer, ProjectReqDTO.RecommendProjectsPreviewReq.builder().limit(6).build());
+
+            // then
+            assertThat(recommended.projects())
+                    .extracting(ProjectResDTO.RecommendedProjectSummary::projectId, ProjectResDTO.RecommendedProjectSummary::summary)
+                    .containsExactly(tuple(project.getId(), SUMMARY));
+            assertThat(preview.projects())
+                    .extracting(ProjectResDTO.RecommendedProjectSummary::projectId, ProjectResDTO.RecommendedProjectSummary::summary)
+                    .containsExactly(tuple(project.getId(), SUMMARY));
         }
     }
 
