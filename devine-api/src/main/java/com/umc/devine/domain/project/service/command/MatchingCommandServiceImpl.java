@@ -40,14 +40,14 @@ public class MatchingCommandServiceImpl implements MatchingCommandService {
     private final EntityManager entityManager;
 
     @Override
-    public MatchingResDTO.ProposeResDTO applyToProject(Member current, Long projectId, ProjectPart part) {
+    public MatchingResDTO.ProposeResDTO applyToProject(Member current, Long projectId, ProjectPart part, String content) {
         Member member = lockActiveMember(current.getId());
         Project project = getProject(projectId, member.getId());
 
         matchingValidator.validateForApply(member, project);
 
         Matching matching = matchingRepository.save(
-                MatchingConverter.toMatching(project, member, MatchingType.APPLY, part, null)
+                MatchingConverter.toMatching(project, member, MatchingType.APPLY, part, blankToNull(content))
         );
 
         notificationHelper.notifyApply(matching);
@@ -151,6 +151,11 @@ public class MatchingCommandServiceImpl implements MatchingCommandService {
         matching.changePart(part);
 
         return MatchingConverter.toMatchingResDTO(matching);
+    }
+
+    // 공백뿐인 메시지는 '메시지 없음'으로 저장한다. 내용이 있으면 원문 그대로 둔다
+    private String blankToNull(String content) {
+        return content == null || content.isBlank() ? null : content;
     }
 
     private Project getProject(Long projectId, Long targetMemberId) {

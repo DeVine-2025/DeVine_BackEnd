@@ -11,7 +11,12 @@ public class MatchingReqDTO {
     public record ApplyReqDTO(
             @Schema(description = "지원 파트", example = "BACKEND")
             @NotNull(message = "지원 파트는 필수입니다.")
-            ProjectPart part
+            ProjectPart part,
+
+            @Schema(description = "지원 메시지 (선택). 공백뿐이면 저장하지 않는다. 지원 파트 수정 요청에서는 무시된다",
+                    example = "결제 도메인 경험을 살려 백엔드로 참여하고 싶습니다.")
+            @Size(max = 500, message = "지원 메시지는 500자를 초과할 수 없습니다.")
+            String content
     ) {}
 
     public record ProposeReqDTO(

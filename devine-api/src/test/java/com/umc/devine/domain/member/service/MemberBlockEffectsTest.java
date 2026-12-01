@@ -116,7 +116,7 @@ class MemberBlockEffectsTest extends IntegrationTestSupport {
     @Test
     void rejectsNewApplicationsAndProposals() {
         blocks.block(pm, dev.getNickname());
-        assertThatThrownBy(() -> matchingCommands.applyToProject(dev, project.getId(), ProjectPart.BACKEND))
+        assertThatThrownBy(() -> matchingCommands.applyToProject(dev, project.getId(), ProjectPart.BACKEND, null))
                 .isInstanceOf(com.umc.devine.domain.project.exception.MatchingException.class);
         assertThatThrownBy(() -> matchingCommands.proposeToMember(pm, dev.getNickname(), project.getId(), ProjectPart.BACKEND, "제안"))
                 .isInstanceOf(com.umc.devine.domain.project.exception.MatchingException.class);

@@ -34,7 +34,7 @@ public class MatchingController implements MatchingControllerDocs {
             @PathVariable Long projectId,
             @Valid @RequestBody MatchingReqDTO.ApplyReqDTO dto
     ) {
-        MatchingResDTO.ProposeResDTO result = matchingCommandService.applyToProject(member, projectId, dto.part());
+        MatchingResDTO.ProposeResDTO result = matchingCommandService.applyToProject(member, projectId, dto.part(), dto.content());
         return ApiResponse.onSuccess(MatchingSuccessCode.APPLY_SUCCESS, result);
     }
 

@@ -80,7 +80,7 @@ class MemberBlockTransactionTest extends IntegrationTestSupport {
             assertThat(blocked.await(10, TimeUnit.SECONDS)).isTrue();
             var apply = executor.submit(() -> {
                 applying.countDown();
-                assertThatThrownBy(() -> matchingCommands.applyToProject(f.dev(), f.project().getId(), ProjectPart.BACKEND))
+                assertThatThrownBy(() -> matchingCommands.applyToProject(f.dev(), f.project().getId(), ProjectPart.BACKEND, null))
                         .isInstanceOf(com.umc.devine.domain.project.exception.MatchingException.class);
             });
             try {

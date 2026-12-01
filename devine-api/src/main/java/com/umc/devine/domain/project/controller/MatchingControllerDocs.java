@@ -18,10 +18,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 @Tag(name = "Matching", description = "프로젝트 매칭 관련 API")
 public interface MatchingControllerDocs {
 
-    @Operation(summary = "프로젝트 지원하기", description = "개발자가 PM의 프로젝트에 지원합니다. 지원할 파트를 선택해야 합니다.")
+    @Operation(summary = "프로젝트 지원하기", description = "개발자가 PM의 프로젝트에 지원합니다. 지원할 파트를 선택해야 합니다. "
+                    + "지원 메시지(content)는 선택이며 최대 500자입니다. 공백뿐이면 저장하지 않습니다.")
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "프로젝트 지원 성공"),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 요청 (모집 중이 아닌 프로젝트, 본인 프로젝트 지원 등)"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 요청 (모집 중이 아닌 프로젝트, 본인 프로젝트 지원, 지원 메시지 500자 초과 등)"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "개발자만 지원 가능"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "프로젝트 또는 회원을 찾을 수 없음"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "이미 지원한 프로젝트")
@@ -32,7 +33,8 @@ public interface MatchingControllerDocs {
             @Valid @RequestBody MatchingReqDTO.ApplyReqDTO dto
     );
 
-    @Operation(summary = "프로젝트 지원 파트 수정", description = "개발자가 지원한 프로젝트의 지원 파트를 수정합니다. PENDING 상태에서만 변경 가능합니다.")
+    @Operation(summary = "프로젝트 지원 파트 수정", description = "개발자가 지원한 프로젝트의 지원 파트를 수정합니다. PENDING 상태에서만 변경 가능합니다. "
+                    + "파트만 변경하며, 요청에 content가 있어도 무시하고 지원 시 저장한 메시지를 유지합니다.")
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "지원 파트 수정 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "이미 처리된 매칭"),
