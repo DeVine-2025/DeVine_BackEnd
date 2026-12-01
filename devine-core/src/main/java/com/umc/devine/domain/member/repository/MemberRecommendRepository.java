@@ -1,5 +1,7 @@
 package com.umc.devine.domain.member.repository;
 
+import com.umc.devine.domain.category.enums.CategoryGenre;
+import com.umc.devine.domain.techstack.enums.TechName;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import lombok.RequiredArgsConstructor;
@@ -38,8 +40,17 @@ public class MemberRecommendRepository {
      * @param offset 시작 위치
      * @return 추천 개발자 목록 (점수 정보 포함)
      */
-    @SuppressWarnings("unchecked")
     public List<Object[]> findRecommendedDevelopers(Long projectId, Long currentMemberId, int limit, int offset) {
+        return findRecommendedDevelopers(projectId, currentMemberId, DeveloperFilter.none(), limit, offset);
+    }
+
+    /**
+     * 필터 조건을 만족하는 개발자 중에서 복합 점수 기반으로 추천합니다.
+     * 필터는 점수 계산 전에 적용되므로 페이지와 총 개수도 필터 결과 기준입니다.
+     */
+    @SuppressWarnings("unchecked")
+    public List<Object[]> findRecommendedDevelopers(
+            Long projectId, Long currentMemberId, DeveloperFilter filter, int limit, int offset) {
         Map<String, Object> params = new HashMap<>();
         params.put("projectId", projectId);
         params.put("currentMemberId", currentMemberId);
@@ -119,6 +130,7 @@ public class MemberRecommendRepository {
                         OR (root.parent_stack IS NULL AND root.techstack_name IN (SELECT position FROM project_open_positions))
                       )
                   )
+            """ + buildFilterClause(filter, params) + """
             )
             SELECT
                 member_id,
@@ -153,6 +165,13 @@ public class MemberRecommendRepository {
      * 벡터 검색으로 추천 가능한 개발자 총 수 조회
      */
     public long countRecommendedDevelopers(Long projectId, Long currentMemberId) {
+        return countRecommendedDevelopers(projectId, currentMemberId, DeveloperFilter.none());
+    }
+
+    /**
+     * 필터 조건을 만족하는 추천 가능한 개발자 총 수 조회
+     */
+    public long countRecommendedDevelopers(Long projectId, Long currentMemberId, DeveloperFilter filter) {
         Map<String, Object> params = new HashMap<>();
         params.put("projectId", projectId);
         params.put("currentMemberId", currentMemberId);
@@ -198,7 +217,7 @@ public class MemberRecommendRepository {
                     OR (root.parent_stack IS NULL AND root.techstack_name IN (SELECT position FROM project_open_positions))
                   )
               )
-            """;
+            """ + buildFilterClause(filter, params);
 
         Query query = entityManager.createNativeQuery(sql);
         params.forEach(query::setParameter);
@@ -232,5 +251,87 @@ public class MemberRecommendRepository {
         params.forEach(query::setParameter);
 
         return query.getResultList();
+    }
+
+    /**
+     * 추천 개발자 필터 조건.
+     * 같은 조건 안에서는 하나라도 일치하면 통과하고, 조건끼리는 모두 만족해야 합니다.
+     * 비어 있는 조건은 적용하지 않습니다.
+     *
+     * @param categories 관심 도메인
+     * @param techstackNames 보유 기술스택 이름
+     * @param positions 포지션 (BACKEND, FRONTEND, INFRA). 보유 기술스택의 최상위 스택 기준
+     */
+    public record DeveloperFilter(
+            List<CategoryGenre> categories,
+            List<TechName> techstackNames,
+            List<TechName> positions
+    ) {
+        public static DeveloperFilter none() {
+            return new DeveloperFilter(List.of(), List.of(), List.of());
+        }
+    }
+
+    /**
+     * 필터 조건을 추천 쿼리의 개발자 조건(m.member_id)에 덧붙일 SQL로 만듭니다.
+     * 빈 목록을 IN 절에 넣으면 문법 오류가 나므로 값이 있는 조건만 추가합니다.
+     */
+    private String buildFilterClause(DeveloperFilter filter, Map<String, Object> params) {
+        if (filter == null) {
+            return "";
+        }
+
+        StringBuilder clause = new StringBuilder();
+
+        if (hasValues(filter.categories())) {
+            params.put("filterCategories", toNames(filter.categories()));
+            clause.append("""
+                  AND EXISTS (
+                    SELECT 1 FROM member_category fmc
+                    JOIN category fc ON fmc.category_id = fc.category_id
+                    WHERE fmc.member_id = m.member_id
+                      AND fc.genre IN (:filterCategories)
+                  )
+            """);
+        }
+
+        if (hasValues(filter.techstackNames())) {
+            params.put("filterTechstackNames", toNames(filter.techstackNames()));
+            clause.append("""
+                  AND EXISTS (
+                    SELECT 1 FROM dev_techstack fdt
+                    JOIN techstack ft ON fdt.techstack_id = ft.techstack_id
+                    WHERE fdt.member_id = m.member_id
+                      AND ft.techstack_name IN (:filterTechstackNames)
+                  )
+            """);
+        }
+
+        if (hasValues(filter.positions())) {
+            params.put("filterPositions", toNames(filter.positions()));
+            // 모집 포지션 조건과 같은 기준: 루트 스택은 자기 이름, 하위 스택은 부모(루트) 이름으로 비교
+            clause.append("""
+                  AND EXISTS (
+                    SELECT 1 FROM dev_techstack pdt
+                    JOIN techstack pt ON pdt.techstack_id = pt.techstack_id
+                    LEFT JOIN techstack proot ON pt.parent_stack = proot.techstack_id
+                    WHERE pdt.member_id = m.member_id
+                      AND (
+                        (pt.parent_stack IS NULL AND pt.techstack_name IN (:filterPositions))
+                        OR (proot.parent_stack IS NULL AND proot.techstack_name IN (:filterPositions))
+                      )
+                  )
+            """);
+        }
+
+        return clause.toString();
+    }
+
+    private static boolean hasValues(List<?> values) {
+        return values != null && !values.isEmpty();
+    }
+
+    private static List<String> toNames(List<? extends Enum<?>> values) {
+        return values.stream().map(Enum::name).distinct().toList();
     }
 }

@@ -28,7 +28,8 @@ public interface DevTechstackRepository extends JpaRepository<DevTechstack, Long
     @Query("SELECT dt FROM DevTechstack dt JOIN FETCH dt.techstack WHERE dt.member = :member")
     List<DevTechstack> findAllByMemberWithTechstack(@Param("member") Member member);
 
-    @Query("SELECT dt FROM DevTechstack dt JOIN FETCH dt.techstack WHERE dt.member IN :members")
+    // 포지션 계산에 상위 스택이 필요하므로 parentStack까지 함께 조회
+    @Query("SELECT dt FROM DevTechstack dt JOIN FETCH dt.techstack t LEFT JOIN FETCH t.parentStack WHERE dt.member IN :members")
     List<DevTechstack> findAllByMemberInWithTechstack(@Param("members") List<Member> members);
 
     @Query("SELECT dt FROM DevTechstack dt JOIN FETCH dt.techstack WHERE dt.member = :member AND dt.techstack IN :techstacks")
