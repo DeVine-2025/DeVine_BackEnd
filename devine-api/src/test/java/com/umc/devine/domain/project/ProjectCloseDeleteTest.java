@@ -85,7 +85,7 @@ class ProjectCloseDeleteTest extends IntegrationTestSupport {
 
     private Project saveProject(ProjectStatus status, LocalDate deadline) {
         Project project = projectRepository.save(Project.builder()
-                .name("마감 테스트 프로젝트").content("소개").status(status)
+                .name("마감 테스트 프로젝트").summary("한 줄 소개").content("소개").status(status)
                 .projectField(ProjectField.WEB).mode(ProjectMode.ONLINE)
                 .durationRange(DurationRange.ONE_TO_THREE).location("온라인")
                 .recruitmentDeadline(deadline).category(category).member(pm)
@@ -184,6 +184,7 @@ class ProjectCloseDeleteTest extends IntegrationTestSupport {
         Project deleted = projectRepository.findById(project.getId()).orElseThrow();
         assertThat(deleted.getStatus()).isEqualTo(ProjectStatus.DELETED);
         assertThat(deleted.getName()).isEqualTo("마감 테스트 프로젝트");
+        assertThat(deleted.getSummary()).isNull();
         assertThat(deleted.getContent()).isEmpty();
         assertThat(deleted.isHidden()).isTrue();
         assertThat(requirementMemberRepository.findAllByProject(deleted)).isEmpty();
