@@ -154,7 +154,7 @@ class MatchingListMessageTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("메시지 없이 저장된 기존 지원 내역은 양쪽 모두 matchingMessage가 null이다")
+    @DisplayName("메시지 필수화 이전에 저장된 기존 지원 내역은 양쪽 모두 matchingMessage가 null이다")
     void legacyApplicationWithoutMessage_returnsNull() {
         matchingRepository.save(Matching.builder()
                 .project(project).member(developer).matchingType(MatchingType.APPLY)

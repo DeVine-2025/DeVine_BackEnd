@@ -47,7 +47,7 @@ public class MatchingCommandServiceImpl implements MatchingCommandService {
         matchingValidator.validateForApply(member, project);
 
         Matching matching = matchingRepository.save(
-                MatchingConverter.toMatching(project, member, MatchingType.APPLY, part, blankToNull(content))
+                MatchingConverter.toMatching(project, member, MatchingType.APPLY, part, content)
         );
 
         notificationHelper.notifyApply(matching);
@@ -151,11 +151,6 @@ public class MatchingCommandServiceImpl implements MatchingCommandService {
         matching.changePart(part);
 
         return MatchingConverter.toMatchingResDTO(matching);
-    }
-
-    // 공백뿐인 메시지는 '메시지 없음'으로 저장한다. 내용이 있으면 원문 그대로 둔다
-    private String blankToNull(String content) {
-        return content == null || content.isBlank() ? null : content;
     }
 
     private Project getProject(Long projectId, Long targetMemberId) {

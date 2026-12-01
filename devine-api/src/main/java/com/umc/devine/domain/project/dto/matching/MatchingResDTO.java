@@ -68,7 +68,7 @@ public class MatchingResDTO {
             @Schema(description = "개발자 한줄소개")
             String body,
 
-            @Schema(description = "이 지원/제안 건의 메시지 원문. 메시지 없이 보낸 건이거나 canViewDetail이 false면 null",
+            @Schema(description = "이 지원/제안 건의 메시지 원문. 메시지 필수화 이전 내역, 보관 기간이 지나 파기된 건, canViewDetail이 false인 건은 null",
                     example = "결제 도메인 경험을 살려 백엔드로 참여하고 싶습니다.")
             String matchingMessage,
 
@@ -137,7 +137,7 @@ public class MatchingResDTO {
             @Schema(description = "지원/제안 메시지. matchingMessage와 같은 값이며 기존 클라이언트 호환을 위해 유지")
             String content,
 
-            @Schema(description = "이 지원/제안 건의 메시지 원문. 메시지 없이 보낸 건이거나 canViewDetail이 false면 null",
+            @Schema(description = "이 지원/제안 건의 메시지 원문. 메시지 필수화 이전 내역, 보관 기간이 지나 파기된 건, canViewDetail이 false인 건은 null",
                     example = "저희 프로젝트에 백엔드 개발자로 함께하시면 좋겠습니다.")
             String matchingMessage,
 

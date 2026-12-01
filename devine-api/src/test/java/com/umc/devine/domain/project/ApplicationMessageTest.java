@@ -27,6 +27,9 @@ import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.LocalDate;
@@ -34,7 +37,7 @@ import java.time.LocalDate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 지원 메시지가 저장되고, 파트 변경으로는 바뀌지 않는지 검증한다.
+ * 지원 메시지가 필수로 저장되고, 파트 변경으로는 바뀌지 않는지 검증한다.
  * 제안 메시지와 같은 컬럼(matching.content)을 쓰므로 DB 변경은 없다.
  */
 class ApplicationMessageTest extends IntegrationTestSupport {
@@ -110,24 +113,6 @@ class ApplicationMessageTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("메시지 없이 지원하면 null로 저장된다")
-    void apply_withoutMessage_savesNull() {
-        Long matchingId = matchingCommandService
-                .applyToProject(developer, project.getId(), ProjectPart.BACKEND, null).matchingId();
-
-        assertThat(reload(matchingId).getContent()).isNull();
-    }
-
-    @Test
-    @DisplayName("공백뿐인 메시지는 null로 저장된다")
-    void apply_blankMessage_savesNull() {
-        Long matchingId = matchingCommandService
-                .applyToProject(developer, project.getId(), ProjectPart.BACKEND, " \n\t ").matchingId();
-
-        assertThat(reload(matchingId).getContent()).isNull();
-    }
-
-    @Test
     @DisplayName("지원 파트를 바꿔도 저장된 메시지는 유지된다")
     void updatePart_keepsMessage() {
         Long matchingId = matchingCommandService
@@ -150,10 +135,24 @@ class ApplicationMessageTest extends IntegrationTestSupport {
                 .containsExactly("content");
     }
 
-    @Test
-    @DisplayName("메시지는 선택 필드라 없어도 검증을 통과한다")
-    void applyReqDto_messageIsOptional() {
-        assertThat(validator.validate(new MatchingReqDTO.ApplyReqDTO(ProjectPart.BACKEND, null))).isEmpty();
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " \n\t "})
+    @DisplayName("지원 메시지는 필수라 없거나 공백뿐이면 거부한다")
+    void applyReqDto_requiresMessage(String content) {
+        assertThat(validator.validate(new MatchingReqDTO.ApplyReqDTO(ProjectPart.BACKEND, content)))
+                .extracting(violation -> violation.getPropertyPath().toString())
+                .containsExactly("content");
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " \n\t "})
+    @DisplayName("제안 내용도 필수라 없거나 공백뿐이면 거부한다")
+    void proposeReqDto_requiresMessage(String content) {
+        assertThat(validator.validate(new MatchingReqDTO.ProposeReqDTO(1L, ProjectPart.BACKEND, content)))
+                .extracting(violation -> violation.getPropertyPath().toString())
+                .containsExactly("content");
     }
 
     @Test

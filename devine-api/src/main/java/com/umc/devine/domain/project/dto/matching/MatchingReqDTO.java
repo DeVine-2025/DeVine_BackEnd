@@ -3,6 +3,7 @@ package com.umc.devine.domain.project.dto.matching;
 import com.umc.devine.domain.project.enums.ProjectPart;
 import com.umc.devine.domain.project.enums.mapping.MatchingDecision;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -13,8 +14,9 @@ public class MatchingReqDTO {
             @NotNull(message = "지원 파트는 필수입니다.")
             ProjectPart part,
 
-            @Schema(description = "지원 메시지 (선택). 공백뿐이면 저장하지 않는다",
+            @Schema(description = "지원 메시지 (필수, 최대 500자)",
                     example = "결제 도메인 경험을 살려 백엔드로 참여하고 싶습니다.")
+            @NotBlank(message = "지원 메시지는 필수입니다.")
             @Size(max = 500, message = "지원 메시지는 500자를 초과할 수 없습니다.")
             String content
     ) {}
@@ -34,7 +36,8 @@ public class MatchingReqDTO {
             @NotNull(message = "제안 파트는 필수입니다.")
             ProjectPart part,
 
-            @Schema(description = "제안 내용", example = "저희 프로젝트에 백엔드 개발자로 함께하시면 좋겠습니다.")
+            @Schema(description = "제안 내용 (필수, 최대 500자)", example = "저희 프로젝트에 백엔드 개발자로 함께하시면 좋겠습니다.")
+            @NotBlank(message = "제안 내용은 필수입니다.")
             @Size(max = 500, message = "제안 내용은 500자를 초과할 수 없습니다.")
             String content
     ) {}
