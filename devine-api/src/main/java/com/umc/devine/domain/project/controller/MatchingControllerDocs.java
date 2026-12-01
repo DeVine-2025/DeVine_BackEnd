@@ -112,7 +112,9 @@ public interface MatchingControllerDocs {
     );
 
     @Operation(summary = "PM - 제안한 개발자 목록", description = "PM이 프로젝트에 제안한 개발자 목록을 조회합니다. "
-                    + "matchingMessage는 해당 건의 제안 메시지 원문입니다. (body는 개발자 한줄소개)")
+                    + "matchingMessage는 해당 건의 제안 메시지 원문입니다. (body는 개발자 한줄소개) "
+                    + "개발자 프로필이 비공개면 프로필 정보만 가리고 part, partName, matchingMessage는 내려줍니다. "
+                    + "차단 관계면 모두 null입니다.")
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "조회 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "PM만 조회 가능")
@@ -123,7 +125,9 @@ public interface MatchingControllerDocs {
     );
 
     @Operation(summary = "PM - 개발자 지원 현황", description = "PM의 프로젝트에 지원한 개발자 목록을 조회합니다. "
-                    + "matchingMessage는 해당 건의 지원 메시지 원문입니다. (body는 개발자 한줄소개)")
+                    + "matchingMessage는 해당 건의 지원 메시지 원문입니다. (body는 개발자 한줄소개) "
+                    + "개발자 프로필이 비공개면 프로필 정보만 가리고 part, partName, matchingMessage는 내려줍니다. "
+                    + "차단 관계면 모두 null입니다.")
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "조회 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "PM만 조회 가능")

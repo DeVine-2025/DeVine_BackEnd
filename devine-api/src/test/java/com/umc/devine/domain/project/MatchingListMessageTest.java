@@ -7,6 +7,7 @@ import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.repository.MemberRepository;
+import com.umc.devine.domain.member.service.MemberBlockService;
 import com.umc.devine.domain.project.dto.matching.MatchingResDTO;
 import com.umc.devine.domain.project.entity.Project;
 import com.umc.devine.domain.project.entity.ProjectRequirementMember;
@@ -16,6 +17,7 @@ import com.umc.devine.domain.project.enums.ProjectField;
 import com.umc.devine.domain.project.enums.ProjectMode;
 import com.umc.devine.domain.project.enums.ProjectPart;
 import com.umc.devine.domain.project.enums.ProjectStatus;
+import com.umc.devine.domain.project.enums.mapping.MatchingDecision;
 import com.umc.devine.domain.project.enums.mapping.MatchingStatus;
 import com.umc.devine.domain.project.enums.mapping.MatchingType;
 import com.umc.devine.domain.project.repository.MatchingRepository;
@@ -54,6 +56,7 @@ class MatchingListMessageTest extends IntegrationTestSupport {
     @Autowired private ProjectRequirementMemberRepository requirementMemberRepository;
     @Autowired private MemberRepository memberRepository;
     @Autowired private CategoryRepository categoryRepository;
+    @Autowired private MemberBlockService memberBlockService;
     @Autowired private EntityManager entityManager;
 
     private Member pm;
@@ -186,8 +189,8 @@ class MatchingListMessageTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("PM 목록: 상세를 볼 수 없는 건은 메시지와 포지션을 내려주지 않는다")
-    void pmSide_cannotViewDetail_hidesMessage() {
+    @DisplayName("PM 목록: 프로필 비공개 개발자의 지원 건은 프로필만 가리고 파트와 메시지는 내려준다")
+    void pmSide_privateProfile_showsPartAndMessage() {
         Member privateDeveloper = saveMember("clerk_list_priv", "listpriv", MemberMainType.DEVELOPER, false);
         matchingCommandService.applyToProject(privateDeveloper, project.getId(), ProjectPart.BACKEND, APPLY_MESSAGE);
         flushAndClear();
@@ -195,13 +198,37 @@ class MatchingListMessageTest extends IntegrationTestSupport {
         MatchingResDTO.DeveloperMatchingInfo pmSide = pmView(MatchingType.APPLY);
 
         assertThat(pmSide.canViewDetail()).isFalse();
-        assertThat(pmSide.matchingMessage()).isNull();
-        assertThat(pmSide.part()).isNull();
-        assertThat(pmSide.partName()).isNull();
+        assertThat(pmSide.part()).isEqualTo(ProjectPart.BACKEND);
+        assertThat(pmSide.partName()).isEqualTo(ProjectPart.BACKEND.getDisplayName());
+        assertThat(pmSide.matchingMessage()).isEqualTo(APPLY_MESSAGE);
+        assertThat(pmSide.developerId()).isNull();
+        assertThat(pmSide.body()).isNull();
+        assertThat(pmSide.developerImageUrl()).isNull();
+        assertThat(pmSide.techStacks()).isEmpty();
+        assertThat(pmSide.categories()).isEmpty();
     }
 
     @Test
-    @DisplayName("개발자 목록: 상세를 볼 수 없는 건은 메시지와 포지션을 내려주지 않는다")
+    @DisplayName("PM 목록: 차단 관계인 건은 파트와 메시지를 내려주지 않는다")
+    void pmSide_blocked_hidesPartAndMessage() {
+        // 차단하면 대기 중인 매칭은 취소되어 목록에서 빠지므로, 수락된 건으로 검증한다
+        Long matchingId = matchingCommandService
+                .applyToProject(developer, project.getId(), ProjectPart.BACKEND, APPLY_MESSAGE).matchingId();
+        matchingCommandService.respondToApplication(pm, matchingId, MatchingDecision.ACCEPT);
+        memberBlockService.block(pm, developer.getNickname());
+        flushAndClear();
+
+        MatchingResDTO.DeveloperMatchingInfo pmSide = pmView(MatchingType.APPLY);
+
+        assertThat(pmSide.matchingId()).isEqualTo(matchingId);
+        assertThat(pmSide.canViewDetail()).isFalse();
+        assertThat(pmSide.part()).isNull();
+        assertThat(pmSide.partName()).isNull();
+        assertThat(pmSide.matchingMessage()).isNull();
+    }
+
+    @Test
+    @DisplayName("개발자 목록: 숨김 처리된 프로젝트의 건은 메시지와 포지션을 내려주지 않는다")
     void developerSide_cannotViewDetail_hidesMessageAndPart() {
         matchingCommandService.applyToProject(developer, project.getId(), ProjectPart.BACKEND, APPLY_MESSAGE);
         projectRepository.findById(project.getId()).orElseThrow().changeReportBlind(true, LocalDateTime.now());

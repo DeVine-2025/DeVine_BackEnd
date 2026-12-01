@@ -53,10 +53,10 @@ public class MatchingResDTO {
             @Schema(description = "탈퇴한 회원이면 true. 닉네임은 '탈퇴한 회원'으로 내려가고 프로필 링크를 막는다", example = "false")
             boolean developerWithdrawn,
 
-            @Schema(description = "지원/제안 파트", example = "BACKEND")
+            @Schema(description = "지원/제안 파트. 개발자 프로필이 비공개여도 내려가고, 차단 관계면 null", example = "BACKEND")
             ProjectPart part,
 
-            @Schema(description = "지원/제안 파트 이름", example = "백엔드")
+            @Schema(description = "지원/제안 파트 이름. 개발자 프로필이 비공개여도 내려가고, 차단 관계면 null", example = "백엔드")
             String partName,
 
             @Schema(description = "개발자 관심 도메인")
@@ -68,7 +68,8 @@ public class MatchingResDTO {
             @Schema(description = "개발자 한줄소개")
             String body,
 
-            @Schema(description = "이 지원/제안 건의 메시지 원문. 메시지 필수화 이전 내역, 보관 기간이 지나 파기된 건, canViewDetail이 false인 건은 null",
+            @Schema(description = "이 지원/제안 건의 메시지 원문. 개발자 프로필이 비공개여도 내려간다. "
+                    + "메시지 필수화 이전 내역, 보관 기간이 지나 파기된 건, 차단 관계인 건은 null",
                     example = "결제 도메인 경험을 살려 백엔드로 참여하고 싶습니다.")
             String matchingMessage,
 
@@ -80,6 +81,9 @@ public class MatchingResDTO {
 
             @Schema(description = "생성 일시")
             LocalDateTime createdAt,
+
+            @Schema(description = "개발자 프로필 상세를 볼 수 있는지. 프로필 비공개이거나 차단 관계면 false. "
+                    + "false여도 프로필 비공개만 해당하면 part, partName, matchingMessage는 내려간다")
             boolean canViewDetail
     ) {}
 

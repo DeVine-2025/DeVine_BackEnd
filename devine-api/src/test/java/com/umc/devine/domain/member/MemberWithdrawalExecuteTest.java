@@ -407,7 +407,7 @@ class MemberWithdrawalExecuteTest extends IntegrationTestSupport {
         em.clear();
 
         Matching kept = matchingRepository.findByIdWithDetails(history.getId()).orElseThrow();
-        assertThat(com.umc.devine.domain.project.converter.MatchingConverter.toDeveloperMatchingInfo(kept, List.of(), List.of(), true))
+        assertThat(com.umc.devine.domain.project.converter.MatchingConverter.toDeveloperMatchingInfo(kept, List.of(), List.of(), true, true))
                 .satisfies(info -> {
                     assertThat(info.developerNickname()).isEqualTo("탈퇴한 회원");
                     assertThat(info.developerImageUrl()).isNull();
