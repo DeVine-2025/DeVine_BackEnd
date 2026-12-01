@@ -195,6 +195,9 @@ class ProjectCloseDeleteTest extends IntegrationTestSupport {
         assertThat(item.matchingId()).isEqualTo(accepted.getId());
         assertThat(item.projectName()).isEqualTo("마감 테스트 프로젝트");
         assertThat(item.projectDeleted()).isTrue();
+        // projectDeleted는 상세 응답에서도 true가 될 수 있다. 삭제 건이 축약 응답으로 내려가는지 따로 확인한다
+        assertThat(item.canViewDetail()).isFalse();
+        assertThat(item.part()).isNull();
     }
 
     @Test
