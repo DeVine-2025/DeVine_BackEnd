@@ -21,6 +21,7 @@ import com.umc.devine.domain.project.repository.ProjectRepository;
 import com.umc.devine.domain.project.repository.ProjectRequirementMemberRepository;
 import com.umc.devine.domain.project.service.command.MatchingCommandService;
 import com.umc.devine.support.IntegrationTestSupport;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +49,7 @@ class ApplicationMessageTest extends IntegrationTestSupport {
     @Autowired private CategoryRepository categoryRepository;
     @Autowired private EntityManager entityManager;
     @Autowired private Validator validator;
+    @Autowired private ObjectMapper objectMapper;
 
     private Member developer;
     private Project project;
@@ -152,5 +154,18 @@ class ApplicationMessageTest extends IntegrationTestSupport {
     @DisplayName("메시지는 선택 필드라 없어도 검증을 통과한다")
     void applyReqDto_messageIsOptional() {
         assertThat(validator.validate(new MatchingReqDTO.ApplyReqDTO(ProjectPart.BACKEND, null))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("파트 수정 요청은 메시지 필드가 없어, 지원 폼 본문을 그대로 보내도 길이 검증에 걸리지 않는다")
+    void updatePartReqDto_ignoresContent() throws Exception {
+        String body = objectMapper.writeValueAsString(
+                new MatchingReqDTO.ApplyReqDTO(ProjectPart.FRONTEND, "가".repeat(501)));
+
+        MatchingReqDTO.UpdateApplicationPartReqDTO dto =
+                objectMapper.readValue(body, MatchingReqDTO.UpdateApplicationPartReqDTO.class);
+
+        assertThat(dto.part()).isEqualTo(ProjectPart.FRONTEND);
+        assertThat(validator.validate(dto)).isEmpty();
     }
 }

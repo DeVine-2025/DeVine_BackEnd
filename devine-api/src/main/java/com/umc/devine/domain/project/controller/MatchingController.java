@@ -43,7 +43,7 @@ public class MatchingController implements MatchingControllerDocs {
     public ApiResponse<MatchingResDTO.ProposeResDTO> updateApplication(
             @CurrentMember Member member,
             @PathVariable Long projectId,
-            @Valid @RequestBody MatchingReqDTO.ApplyReqDTO dto
+            @Valid @RequestBody MatchingReqDTO.UpdateApplicationPartReqDTO dto
     ) {
         MatchingResDTO.ProposeResDTO result = matchingCommandService.updateApplicationPart(member, projectId, dto.part());
         return ApiResponse.onSuccess(MatchingSuccessCode.UPDATE_APPLICATION_SUCCESS, result);

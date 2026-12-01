@@ -34,7 +34,7 @@ public interface MatchingControllerDocs {
     );
 
     @Operation(summary = "프로젝트 지원 파트 수정", description = "개발자가 지원한 프로젝트의 지원 파트를 수정합니다. PENDING 상태에서만 변경 가능합니다. "
-                    + "파트만 변경하며, 요청에 content가 있어도 무시하고 지원 시 저장한 메시지를 유지합니다.")
+                    + "파트만 변경하며 지원 시 저장한 메시지는 유지합니다.")
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "지원 파트 수정 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "이미 처리된 매칭"),
@@ -43,7 +43,7 @@ public interface MatchingControllerDocs {
     ApiResponse<MatchingResDTO.ProposeResDTO> updateApplication(
             @Parameter(hidden = true) @CurrentMember Member member,
             @Parameter(description = "프로젝트 ID", required = true) @PathVariable Long projectId,
-            @Valid @RequestBody MatchingReqDTO.ApplyReqDTO dto
+            @Valid @RequestBody MatchingReqDTO.UpdateApplicationPartReqDTO dto
     );
 
     @Operation(summary = "프로젝트 지원 취소하기", description = "개발자가 지원했던 프로젝트에 대해 지원을 취소합니다.")
