@@ -110,7 +110,8 @@ public interface MatchingControllerDocs {
             @Parameter(description = "매칭 ID", required = true) @PathVariable Long matchingId
     );
 
-    @Operation(summary = "PM - 제안한 개발자 목록", description = "PM이 프로젝트에 제안한 개발자 목록을 조회합니다.")
+    @Operation(summary = "PM - 제안한 개발자 목록", description = "PM이 프로젝트에 제안한 개발자 목록을 조회합니다. "
+                    + "matchingMessage는 해당 건의 제안 메시지 원문입니다. (body는 개발자 한줄소개)")
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "조회 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "PM만 조회 가능")
@@ -120,7 +121,8 @@ public interface MatchingControllerDocs {
             @Parameter(hidden = true) Pageable pageable
     );
 
-    @Operation(summary = "PM - 개발자 지원 현황", description = "PM의 프로젝트에 지원한 개발자 목록을 조회합니다.")
+    @Operation(summary = "PM - 개발자 지원 현황", description = "PM의 프로젝트에 지원한 개발자 목록을 조회합니다. "
+                    + "matchingMessage는 해당 건의 지원 메시지 원문입니다. (body는 개발자 한줄소개)")
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "조회 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "PM만 조회 가능")
@@ -130,7 +132,9 @@ public interface MatchingControllerDocs {
             @Parameter(hidden = true) Pageable pageable
     );
 
-    @Operation(summary = "개발자 - 받은 제안 목록", description = "개발자가 PM으로부터 받은 프로젝트 제안 목록을 조회합니다.")
+    @Operation(summary = "개발자 - 받은 제안 목록", description = "개발자가 PM으로부터 받은 프로젝트 제안 목록을 조회합니다. "
+                    + "part/partName은 해당 건에서 제안받은 파트, matchingMessage는 제안 메시지 원문입니다. "
+                    + "(positions는 프로젝트 전체 모집 분야)")
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "조회 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "개발자만 조회 가능")
@@ -140,7 +144,9 @@ public interface MatchingControllerDocs {
             @Parameter(hidden = true) Pageable pageable
     );
 
-    @Operation(summary = "개발자 - 지원 중 목록", description = "개발자가 지원한 프로젝트 목록을 조회합니다.")
+    @Operation(summary = "개발자 - 지원 중 목록", description = "개발자가 지원한 프로젝트 목록을 조회합니다. "
+                    + "part/partName은 해당 건에서 지원한 파트, matchingMessage는 지원 메시지 원문입니다. "
+                    + "(positions는 프로젝트 전체 모집 분야)")
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "조회 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "개발자만 조회 가능")
