@@ -209,6 +209,24 @@ class MatchingListMessageTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("PM 목록: 프로젝트가 숨김 처리돼도 작성자 본인에게는 비공개 개발자의 파트와 메시지를 내려준다")
+    void pmSide_hiddenProject_stillShowsPartAndMessage() {
+        // 숨김은 제3자인 개발자에게 프로젝트를 가리는 규칙이다. PM은 작성자 본인이고
+        // 숨김 상태에서도 대기 중인 지원을 거절해야 하므로, PM 목록은 숨김 여부를 보지 않는다
+        Member privateDeveloper = saveMember("clerk_list_priv", "listpriv", MemberMainType.DEVELOPER, false);
+        matchingCommandService.applyToProject(privateDeveloper, project.getId(), ProjectPart.BACKEND, APPLY_MESSAGE);
+        projectRepository.findById(project.getId()).orElseThrow().changeReportBlind(true, LocalDateTime.now());
+        flushAndClear();
+
+        MatchingResDTO.DeveloperMatchingInfo pmSide = pmView(MatchingType.APPLY);
+
+        assertThat(pmSide.canViewDetail()).isFalse();
+        assertThat(pmSide.part()).isEqualTo(ProjectPart.BACKEND);
+        assertThat(pmSide.partName()).isEqualTo(ProjectPart.BACKEND.getDisplayName());
+        assertThat(pmSide.matchingMessage()).isEqualTo(APPLY_MESSAGE);
+    }
+
+    @Test
     @DisplayName("PM 목록: 차단 관계인 건은 파트와 메시지를 내려주지 않는다")
     void pmSide_blocked_hidesPartAndMessage() {
         // 차단하면 대기 중인 매칭은 취소되어 목록에서 빠지므로, 수락된 건으로 검증한다
