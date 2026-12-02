@@ -17,6 +17,7 @@ import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.entity.MemberAgreement;
 import com.umc.devine.domain.member.entity.Terms;
 import com.umc.devine.global.util.GitUrlParser;
+import com.umc.devine.domain.member.enums.DeveloperPosition;
 import com.umc.devine.domain.member.enums.ContactType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.exception.MemberException;
@@ -29,7 +30,10 @@ import com.umc.devine.global.security.ClerkPrincipal;
 
 public class MemberConverter {
 
-    private static final Set<TechName> POSITIONS = EnumSet.of(TechName.BACKEND, TechName.FRONTEND, TechName.INFRA);
+    // 포지션 필터 허용값(DeveloperPosition)과 같은 기준
+    private static final Set<TechName> POSITIONS = Arrays.stream(DeveloperPosition.values())
+            .map(DeveloperPosition::toTechName)
+            .collect(Collectors.toCollection(() -> EnumSet.noneOf(TechName.class)));
 
     //회원가입 관련 Converter
 

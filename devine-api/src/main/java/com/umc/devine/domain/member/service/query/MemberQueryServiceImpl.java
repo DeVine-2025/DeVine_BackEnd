@@ -10,6 +10,7 @@ import com.umc.devine.domain.member.dto.MemberReqDTO;
 import com.umc.devine.domain.member.dto.MemberResDTO;
 import com.umc.devine.domain.member.entity.Contact;
 import com.umc.devine.domain.member.entity.Member;
+import com.umc.devine.domain.member.enums.DeveloperPosition;
 import com.umc.devine.domain.member.exception.MemberException;
 import com.umc.devine.domain.member.exception.code.MemberErrorReason;
 import com.umc.devine.domain.member.entity.GitRepoUrl;
@@ -50,6 +51,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -214,7 +216,7 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         // 벡터 검색 가능한 경우에만 추천 결과 반환
         if (isVectorSearchAvailable(dto.projectId())) {
             MemberRecommendRepository.DeveloperFilter filter = new MemberRecommendRepository.DeveloperFilter(
-                    dto.categories(), dto.techstackNames(), dto.positions());
+                    toFilterValues(dto.categories()), toFilterValues(dto.techstackNames()), toFilterValues(dto.positions()));
             return executeVectorSearch(
                     dto.projectId(), member.getId(), filter,
                     dto.toPageable().getPageNumber(), dto.toPageable().getPageSize());
@@ -444,12 +446,11 @@ public class MemberQueryServiceImpl implements MemberQueryService {
 
     @Override
     public PagedResponse<MemberResDTO.MemberListItemDTO> searchDevelopers(Member viewer, MemberReqDTO.SearchDeveloperDTO request) {
-        List<CategoryGenre> categories = request.categories() != null && !request.categories().isEmpty()
-                ? request.categories() : null;
-        List<TechName> techstackNames = request.techstackNames() != null && !request.techstackNames().isEmpty()
-                ? request.techstackNames() : null;
-        List<TechName> positions = request.positions() != null && !request.positions().isEmpty()
-                ? request.positions() : null;
+        List<CategoryGenre> categories = toFilterValues(request.categories());
+        List<TechName> techstackNames = toFilterValues(request.techstackNames());
+        List<DeveloperPosition> positionValues = toFilterValues(request.positions());
+        List<TechName> positions = positionValues == null
+                ? null : positionValues.stream().map(DeveloperPosition::toTechName).toList();
 
         Page<Member> developerPage = memberRepository.findDevelopersByFilters(
                 viewer != null ? viewer.getId() : null,
@@ -481,5 +482,17 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 .collect(Collectors.toList());
 
         return PagedResponse.of(developerPage, developerDTOs);
+    }
+
+    /**
+     * 필터 값 목록에서 null 원소를 제거한다. 빈 문자열 파라미터(?positions=)는 null 원소로 바인딩되므로
+     * 추천과 탐색이 같은 규칙으로 동작하도록 서비스에서 먼저 거른다. 남은 값이 없으면 조건 없음(null)으로 본다.
+     */
+    private static <T> List<T> toFilterValues(List<T> values) {
+        if (values == null) {
+            return null;
+        }
+        List<T> filtered = values.stream().filter(Objects::nonNull).distinct().toList();
+        return filtered.isEmpty() ? null : filtered;
     }
 }

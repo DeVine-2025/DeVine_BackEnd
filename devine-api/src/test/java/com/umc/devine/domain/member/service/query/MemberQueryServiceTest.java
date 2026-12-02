@@ -12,6 +12,7 @@ import com.umc.devine.domain.member.entity.GitRepoUrl;
 import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.entity.Terms;
 import com.umc.devine.domain.member.enums.ContactType;
+import com.umc.devine.domain.member.enums.DeveloperPosition;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.exception.MemberException;
@@ -877,22 +878,75 @@ class MemberQueryServiceTest extends IntegrationTestSupport {
             Member rootFrontDev = saveDeveloper("filterRootFront");
             addTechstacks(rootFrontDev, TechName.FRONTEND);
 
+            Member infraDev = saveDeveloper("filterInfra");
+            addTechstacks(infraDev, TechName.DOCKER);
+
             MemberReqDTO.SearchDeveloperDTO dto = MemberReqDTO.SearchDeveloperDTO.builder()
-                    .positions(List.of(TechName.FRONTEND))
+                    .positions(List.of(DeveloperPosition.FRONTEND))
+                    .page(1)
+                    .size(100)
+                    .build();
+            MemberReqDTO.SearchDeveloperDTO multiValue = MemberReqDTO.SearchDeveloperDTO.builder()
+                    .positions(List.of(DeveloperPosition.FRONTEND, DeveloperPosition.INFRA))
                     .page(1)
                     .size(100)
                     .build();
 
             // when
             PagedResponse<MemberResDTO.MemberListItemDTO> result = memberQueryService.searchDevelopers(null, dto);
+            PagedResponse<MemberResDTO.MemberListItemDTO> multiResult = memberQueryService.searchDevelopers(null, multiValue);
 
             // then
             assertThat(result.getContent())
                     .extracting(dev -> dev.member().nickname())
                     .contains("filterFront", "filterRootFront")
-                    .doesNotContain("filterBack", "testuser");
+                    .doesNotContain("filterBack", "filterInfra", "testuser");
             assertThat(result.getContent())
                     .allSatisfy(dev -> assertThat(dev.positions()).contains(TechName.FRONTEND));
+
+            // 같은 조건 안에서는 하나라도 일치하면 포함
+            assertThat(multiResult.getContent())
+                    .extracting(dev -> dev.member().nickname())
+                    .contains("filterFront", "filterRootFront", "filterInfra")
+                    .doesNotContain("filterBack");
+        }
+
+        @Test
+        @DisplayName("필터에 null 원소가 섞이면 무시하고, null만 있으면 필터 없음과 같다")
+        void searchDevelopers_nullFilterValues() {
+            // given
+            Member frontDev = saveDeveloper("nullFront");
+            addTechstacks(frontDev, TechName.REACT);
+
+            Member backDev = saveDeveloper("nullBack");
+            addTechstacks(backDev, TechName.JAVA);
+
+            MemberReqDTO.SearchDeveloperDTO withNull = MemberReqDTO.SearchDeveloperDTO.builder()
+                    .positions(Arrays.asList(null, DeveloperPosition.FRONTEND))
+                    .page(1)
+                    .size(100)
+                    .build();
+            MemberReqDTO.SearchDeveloperDTO onlyNull = MemberReqDTO.SearchDeveloperDTO.builder()
+                    .positions(Arrays.asList((DeveloperPosition) null))
+                    .page(1)
+                    .size(100)
+                    .build();
+            MemberReqDTO.SearchDeveloperDTO noFilter = MemberReqDTO.SearchDeveloperDTO.builder()
+                    .page(1)
+                    .size(100)
+                    .build();
+
+            // when
+            PagedResponse<MemberResDTO.MemberListItemDTO> withNullResult = memberQueryService.searchDevelopers(null, withNull);
+            PagedResponse<MemberResDTO.MemberListItemDTO> onlyNullResult = memberQueryService.searchDevelopers(null, onlyNull);
+            PagedResponse<MemberResDTO.MemberListItemDTO> noFilterResult = memberQueryService.searchDevelopers(null, noFilter);
+
+            // then
+            assertThat(withNullResult.getContent())
+                    .extracting(dev -> dev.member().nickname())
+                    .contains(frontDev.getNickname())
+                    .doesNotContain(backDev.getNickname());
+            assertThat(onlyNullResult.getTotalElements()).isEqualTo(noFilterResult.getTotalElements());
         }
 
         private MemberResDTO.MemberListItemDTO findByNickname(
@@ -1300,7 +1354,7 @@ class MemberQueryServiceTest extends IntegrationTestSupport {
             PagedResponse<MemberResDTO.RecommendedDeveloperDTO> byTechstack = memberQueryService.findRecommendedDevelopers(
                     testMember, recommendRequest(project).techstackNames(List.of(TechName.SPRINGBOOT)).build());
             PagedResponse<MemberResDTO.RecommendedDeveloperDTO> byPosition = memberQueryService.findRecommendedDevelopers(
-                    testMember, recommendRequest(project).positions(List.of(TechName.FRONTEND)).build());
+                    testMember, recommendRequest(project).positions(List.of(DeveloperPosition.FRONTEND)).build());
             PagedResponse<MemberResDTO.RecommendedDeveloperDTO> combined = memberQueryService.findRecommendedDevelopers(
                     testMember, recommendRequest(project)
                             .categories(List.of(CategoryGenre.FINTECH))
@@ -1330,6 +1384,61 @@ class MemberQueryServiceTest extends IntegrationTestSupport {
         }
 
         @Test
+        @DisplayName("같은 조건 안에서는 OR, 조건끼리는 AND로 적용한다")
+        void vectorSearch_filterOrWithinAndAcross() {
+            // given
+            Category fintech = categoryRepository.findByGenre(CategoryGenre.FINTECH).orElseThrow();
+            Project project = saveRecommendableProject();
+
+            Member javaDev = saveRecommendableDeveloper("vecOrJavaDev", testCategory, TechName.JAVA);
+            Member springDev = saveRecommendableDeveloper("vecOrSpringDev", fintech, TechName.SPRINGBOOT);
+            Member fullstackDev = saveRecommendableDeveloper("vecOrFullDev", fintech, TechName.JAVA, TechName.REACT);
+
+            // when
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> multiValue = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).techstackNames(List.of(TechName.SPRINGBOOT, TechName.REACT)).build());
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> noOverlap = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project)
+                            .categories(List.of(CategoryGenre.HEALTHCARE))
+                            .positions(List.of(DeveloperPosition.FRONTEND))
+                            .build());
+
+            // then
+            assertThat(multiValue.getContent()).extracting(dev -> dev.member().nickname())
+                    .containsExactlyInAnyOrder(springDev.getNickname(), fullstackDev.getNickname())
+                    .doesNotContain(javaDev.getNickname());
+            assertThat(noOverlap.getContent()).isEmpty();
+            assertThat(noOverlap.getTotalElements()).isZero();
+        }
+
+        @Test
+        @DisplayName("필터에 null 원소가 섞이면 무시하고, null만 있으면 필터 없음과 같다")
+        void vectorSearch_nullFilterValues() {
+            // given
+            Category fintech = categoryRepository.findByGenre(CategoryGenre.FINTECH).orElseThrow();
+            Project project = saveRecommendableProject();
+
+            Member javaDev = saveRecommendableDeveloper("vecNullJavaDev", testCategory, TechName.JAVA);
+            saveRecommendableDeveloper("vecNullSpringDev", fintech, TechName.SPRINGBOOT);
+            Member fullstackDev = saveRecommendableDeveloper("vecNullFullDev", fintech, TechName.JAVA, TechName.REACT);
+
+            // when
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> withNull = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).positions(Arrays.asList(null, DeveloperPosition.FRONTEND)).build());
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> onlyNull = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).positions(Arrays.asList((DeveloperPosition) null)).build());
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> categoryWithNull = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).categories(Arrays.asList(CategoryGenre.HEALTHCARE, null)).build());
+
+            // then
+            assertThat(withNull.getContent()).extracting(dev -> dev.member().nickname())
+                    .containsExactly(fullstackDev.getNickname());
+            assertThat(onlyNull.getTotalElements()).isEqualTo(3);
+            assertThat(categoryWithNull.getContent()).extracting(dev -> dev.member().nickname())
+                    .containsExactly(javaDev.getNickname());
+        }
+
+        @Test
         @DisplayName("필터 적용 후 페이지 정보도 필터 결과 기준이다")
         void vectorSearch_filterPaging() {
             // given
@@ -1344,14 +1453,25 @@ class MemberQueryServiceTest extends IntegrationTestSupport {
                     testMember, recommendRequest(project).techstackNames(List.of(TechName.JAVA)).page(1).size(2).build());
             PagedResponse<MemberResDTO.RecommendedDeveloperDTO> secondPage = memberQueryService.findRecommendedDevelopers(
                     testMember, recommendRequest(project).techstackNames(List.of(TechName.JAVA)).page(2).size(2).build());
+            PagedResponse<MemberResDTO.RecommendedDeveloperDTO> emptyPage = memberQueryService.findRecommendedDevelopers(
+                    testMember, recommendRequest(project).techstackNames(List.of(TechName.JAVA)).page(3).size(2).build());
 
             // then
             assertThat(firstPage.getContent()).hasSize(2);
             assertThat(secondPage.getContent()).hasSize(1);
             assertThat(firstPage.getTotalElements()).isEqualTo(3);
             assertThat(firstPage.getTotalPages()).isEqualTo(2);
-            assertThat(secondPage.getContent()).extracting(dev -> dev.member().nickname())
-                    .doesNotContain("vecPageOther");
+
+            // 점수가 같아도 페이지 사이에 중복, 누락 없이 한 번씩 나온다
+            List<String> nicknames = List.of(firstPage, secondPage).stream()
+                    .flatMap(page -> page.getContent().stream())
+                    .map(dev -> dev.member().nickname())
+                    .toList();
+            assertThat(nicknames).containsExactlyInAnyOrder("vecPageDev1", "vecPageDev2", "vecPageDev3");
+
+            // 결과가 빈 페이지의 총 개수도 필터 결과 기준
+            assertThat(emptyPage.getContent()).isEmpty();
+            assertThat(emptyPage.getTotalElements()).isEqualTo(3);
         }
 
         /** BACKEND 포지션을 모집 중이고 임베딩이 있는 testMember 소유 프로젝트 */
