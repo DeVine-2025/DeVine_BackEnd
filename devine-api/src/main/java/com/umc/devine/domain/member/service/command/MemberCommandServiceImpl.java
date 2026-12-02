@@ -202,10 +202,12 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             member.addCategories(categories);
         }
 
-        // 연락처 업데이트
-        if (dto.contacts() != null && dto.contacts().length > 0) {
+        // 연락처 업데이트 (null이면 유지, 빈 배열이면 전체 삭제)
+        if (dto.contacts() != null) {
             contactRepository.deleteAllByMember(member);
-            contactRepository.saveAll(MemberConverter.toContacts(member, dto.contacts()));
+            if (dto.contacts().length > 0) {
+                contactRepository.saveAll(MemberConverter.toContacts(member, dto.contacts()));
+            }
         }
 
         return MemberConverter.toOwnerProfileDTO(
