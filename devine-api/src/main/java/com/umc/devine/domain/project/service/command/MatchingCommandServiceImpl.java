@@ -40,14 +40,14 @@ public class MatchingCommandServiceImpl implements MatchingCommandService {
     private final EntityManager entityManager;
 
     @Override
-    public MatchingResDTO.ProposeResDTO applyToProject(Member current, Long projectId, ProjectPart part) {
+    public MatchingResDTO.ProposeResDTO applyToProject(Member current, Long projectId, ProjectPart part, String content) {
         Member member = lockActiveMember(current.getId());
         Project project = getProject(projectId, member.getId());
 
         matchingValidator.validateForApply(member, project);
 
         Matching matching = matchingRepository.save(
-                MatchingConverter.toMatching(project, member, MatchingType.APPLY, part, null)
+                MatchingConverter.toMatching(project, member, MatchingType.APPLY, part, content)
         );
 
         notificationHelper.notifyApply(matching);

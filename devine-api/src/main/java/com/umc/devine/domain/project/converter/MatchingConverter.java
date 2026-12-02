@@ -46,14 +46,20 @@ public class MatchingConverter {
             Matching matching,
             List<MemberCategory> memberCategories,
             List<DevTechstack> devTechstacks,
-            boolean canViewDetail
+            boolean canViewDetail,
+            boolean canViewMatchingContent
     ) {
         Member developer = matching.getMember();
         Project project = matching.getProject();
         if (!canViewDetail) {
+            // 파트와 메시지는 프로필 정보가 아니라 PM에게 보낸 지원·제안 내용이다.
+            // 프로필 비공개만으로는 가리지 않고, 차단 관계일 때만 가린다
+            ProjectPart part = canViewMatchingContent ? matching.getPart() : null;
             return MatchingResDTO.DeveloperMatchingInfo.builder()
                     .matchingId(matching.getId()).projectName(project.getName())
                     .developerNickname(developer.getNickname())
+                    .part(part).partName(part != null ? part.getDisplayName() : null)
+                    .matchingMessage(canViewMatchingContent ? matching.getContent() : null)
                     .categories(List.of()).techStacks(List.of())
                     .matchingType(matching.getMatchingType()).decision(matching.getDecision())
                     .createdAt(matching.getCreatedAt()).canViewDetail(false).build();
@@ -84,6 +90,7 @@ public class MatchingConverter {
                 .categories(categories)
                 .techStacks(techStacks)
                 .body(developer.getBody())
+                .matchingMessage(matching.getContent())
                 .matchingType(matching.getMatchingType())
                 .decision(matching.getDecision())
                 .createdAt(matching.getCreatedAt())
@@ -142,7 +149,10 @@ public class MatchingConverter {
                 .mode(project.getMode())
                 .modeName(project.getMode().getDisplayName())
                 .positions(positions)
+                .part(matching.getPart())
+                .partName(matching.getPart() != null ? matching.getPart().getDisplayName() : null)
                 .content(matching.getContent())
+                .matchingMessage(matching.getContent())
                 .matchingType(matching.getMatchingType())
                 .decision(matching.getDecision())
                 .projectDeleted(project.getStatus() == ProjectStatus.DELETED)

@@ -85,7 +85,7 @@ class ProjectCloseDeleteTest extends IntegrationTestSupport {
 
     private Project saveProject(ProjectStatus status, LocalDate deadline) {
         Project project = projectRepository.save(Project.builder()
-                .name("마감 테스트 프로젝트").content("소개").status(status)
+                .name("마감 테스트 프로젝트").summary("한 줄 소개").content("소개").status(status)
                 .projectField(ProjectField.WEB).mode(ProjectMode.ONLINE)
                 .durationRange(DurationRange.ONE_TO_THREE).location("온라인")
                 .recruitmentDeadline(deadline).category(category).member(pm)
@@ -184,6 +184,7 @@ class ProjectCloseDeleteTest extends IntegrationTestSupport {
         Project deleted = projectRepository.findById(project.getId()).orElseThrow();
         assertThat(deleted.getStatus()).isEqualTo(ProjectStatus.DELETED);
         assertThat(deleted.getName()).isEqualTo("마감 테스트 프로젝트");
+        assertThat(deleted.getSummary()).isNull();
         assertThat(deleted.getContent()).isEmpty();
         assertThat(deleted.isHidden()).isTrue();
         assertThat(requirementMemberRepository.findAllByProject(deleted)).isEmpty();
@@ -195,6 +196,9 @@ class ProjectCloseDeleteTest extends IntegrationTestSupport {
         assertThat(item.matchingId()).isEqualTo(accepted.getId());
         assertThat(item.projectName()).isEqualTo("마감 테스트 프로젝트");
         assertThat(item.projectDeleted()).isTrue();
+        // projectDeleted는 상세 응답에서도 true가 될 수 있다. 삭제 건이 축약 응답으로 내려가는지 따로 확인한다
+        assertThat(item.canViewDetail()).isFalse();
+        assertThat(item.part()).isNull();
     }
 
     @Test

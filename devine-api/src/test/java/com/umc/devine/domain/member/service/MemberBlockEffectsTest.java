@@ -107,16 +107,16 @@ class MemberBlockEffectsTest extends IntegrationTestSupport {
     void filtersBeforePaginationAndTotals() {
         blocks.block(dev, pm.getNickname());
         var projectResult = projectQueries.searchProjects(dev,
-                new ProjectReqDTO.SearchProjectReq(null, null, null, null, null, 1, 1));
+                new ProjectReqDTO.SearchProjectReq(null, null, null, null, null, null, 1, 1));
         assertThat(projectResult.projects().getTotalElements()).isZero();
-        var memberResult = memberQueries.searchDevelopers(dev, new MemberReqDTO.SearchDeveloperDTO(null, null, 1, 100));
+        var memberResult = memberQueries.searchDevelopers(dev, new MemberReqDTO.SearchDeveloperDTO(null, null, null, 1, 100));
         assertThat(memberResult.getContent()).extracting(item -> item.member().nickname()).doesNotContain(pm.getNickname());
     }
 
     @Test
     void rejectsNewApplicationsAndProposals() {
         blocks.block(pm, dev.getNickname());
-        assertThatThrownBy(() -> matchingCommands.applyToProject(dev, project.getId(), ProjectPart.BACKEND))
+        assertThatThrownBy(() -> matchingCommands.applyToProject(dev, project.getId(), ProjectPart.BACKEND, null))
                 .isInstanceOf(com.umc.devine.domain.project.exception.MatchingException.class);
         assertThatThrownBy(() -> matchingCommands.proposeToMember(pm, dev.getNickname(), project.getId(), ProjectPart.BACKEND, "제안"))
                 .isInstanceOf(com.umc.devine.domain.project.exception.MatchingException.class);

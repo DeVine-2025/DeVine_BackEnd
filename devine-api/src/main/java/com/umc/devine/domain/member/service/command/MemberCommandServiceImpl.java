@@ -19,6 +19,8 @@ import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.entity.MemberAgreement;
 import com.umc.devine.domain.member.entity.Terms;
 import com.umc.devine.domain.member.enums.ContactType;
+import com.umc.devine.domain.auth.exception.AuthException;
+import com.umc.devine.domain.auth.exception.code.AuthErrorReason;
 import com.umc.devine.domain.member.exception.MemberException;
 import com.umc.devine.domain.member.exception.code.MemberErrorReason;
 import com.umc.devine.domain.member.repository.ContactRepository;
@@ -39,14 +41,18 @@ import com.umc.devine.domain.techstack.repository.DevTechstackRepository;
 import com.umc.devine.domain.techstack.repository.TechstackRepository;
 import com.umc.devine.global.dto.PagedResponse;
 import com.umc.devine.global.security.ClerkPrincipal;
+import com.umc.devine.infrastructure.clerk.ClerkApiClient;
+import com.umc.devine.infrastructure.github.GitHubApiClient;
 import com.umc.devine.infrastructure.github.GitHubService;
 import com.umc.devine.infrastructure.github.dto.GitHubRepositoryDTO;
 import com.umc.devine.domain.report.repository.DevReportRepository;
 import com.umc.devine.domain.ticket.service.command.ReportCreditCommandService;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -55,10 +61,13 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -75,6 +84,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     private final MemberAgreementRepository memberAgreementRepository;
     private final GitRepoUrlRepository gitRepoUrlRepository;
     private final GitHubService gitHubService;
+    private final GitHubApiClient gitHubApiClient;
+    private final ClerkApiClient clerkApiClient;
     private final DevReportRepository devReportRepository;
     private final EntityManager entityManager;
     private final ReportCreditCommandService reportCreditCommandService;
@@ -202,10 +213,12 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             member.addCategories(categories);
         }
 
-        // 연락처 업데이트
-        if (dto.contacts() != null && dto.contacts().length > 0) {
+        // 연락처 업데이트 (null이면 유지, 빈 배열이면 전체 삭제)
+        if (dto.contacts() != null) {
             contactRepository.deleteAllByMember(member);
-            contactRepository.saveAll(MemberConverter.toContacts(member, dto.contacts()));
+            if (dto.contacts().length > 0) {
+                contactRepository.saveAll(MemberConverter.toContacts(member, dto.contacts()));
+            }
         }
 
         return MemberConverter.toOwnerProfileDTO(
@@ -260,6 +273,61 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         // 테스트 코드 등에서 회원의 상태를 DELETED로 변경하여 조회 필터링을 검증하기 위해 사용됩니다.
         member.withdraw();
         memberRepository.save(member);
+    }
+
+    /**
+     * 외부 API(Clerk, GitHub) 호출은 트랜잭션 밖에서 하고, username 갱신만 짧은 트랜잭션의 컬럼 단위 쿼리로 처리한다.
+     * SUPPORTS라 컨트롤러에서 호출되면 트랜잭션 없이 실행되고, 갱신 쿼리는 레포지토리 메서드의 트랜잭션에서 실행된다.
+     * 엔티티를 수정하지 않으므로 dirty checking으로 다른 컬럼을 덮어쓰지 않는다.
+     */
+    @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public MemberResDTO.GithubLinkStatusDTO syncGithubLinkStatus(Member member) {
+        String savedUsername = member.getGithubUsername();
+
+        // 연결 여부는 리포트 생성, 레포 동기화와 같은 기준(GitHub 토큰)으로 판단
+        Optional<ClerkApiClient.GitHubToken> token = callClerk(() -> clerkApiClient.findGitHubToken(member.getClerkId()));
+
+        if (token.isEmpty()) {
+            if (savedUsername != null) {
+                memberRepository.updateGithubUsername(member.getId(), null);
+            }
+            return MemberConverter.toGithubLinkStatusDTO(false, null);
+        }
+
+        // username은 토큰이 속한 GitHub 계정 기준. Clerk에 없으면 같은 토큰으로 GitHub /user 조회
+        String githubUsername = callClerk(() -> clerkApiClient.findGitHubUsername(
+                        member.getClerkId(), token.get().externalAccountId()))
+                .orElseGet(() -> findGithubLogin(token.get().accessToken(), savedUsername));
+
+        if (githubUsername != null && !githubUsername.equals(savedUsername)) {
+            memberRepository.updateGithubUsername(member.getId(), githubUsername);
+        }
+        return MemberConverter.toGithubLinkStatusDTO(true, githubUsername);
+    }
+
+    // Clerk 호출 실패는 연결 안 됨과 구분해서 AUTH502_1로 응답
+    private <T> T callClerk(Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (IllegalStateException e) {
+            log.warn("[GitHub 연결 상태] Clerk API 호출 실패", e);
+            throw new AuthException(AuthErrorReason.CLERK_API_ERROR);
+        }
+    }
+
+    // Clerk 정보에 username이 없을 때 GitHub /user로 조회. 실패하면 저장된 값을 그대로 사용
+    private String findGithubLogin(String accessToken, String savedUsername) {
+        try {
+            Map<String, Object> userInfo = gitHubApiClient.getUserInfo(accessToken);
+            Object login = userInfo == null ? null : userInfo.get("login");
+            if (login instanceof String value && !value.isBlank()) {
+                return value;
+            }
+        } catch (AuthException e) {
+            log.warn("[GitHub 연결 상태] GitHub 사용자 조회 실패", e);
+        }
+        return savedUsername;
     }
 
     @Override

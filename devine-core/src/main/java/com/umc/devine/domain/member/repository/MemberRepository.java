@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -41,11 +42,16 @@ public interface MemberRepository extends JpaRepository<Member, Long>, MemberQue
            "AND NOT EXISTS (SELECT 1 FROM MemberBlock b WHERE (b.blocker.id = :viewerId AND b.target = m) OR (b.target.id = :viewerId AND b.blocker = m)) " +
            "AND (:categories IS NULL OR EXISTS (SELECT 1 FROM MemberCategory mc WHERE mc.member = m AND mc.category.genre IN :categories)) " +
            "AND (:techstackNames IS NULL OR EXISTS (SELECT 1 FROM DevTechstack dt WHERE dt.member = m AND dt.techstack.name IN :techstackNames)) " +
+           // 포지션: 보유 기술스택의 최상위 스택 기준 (추천 쿼리의 포지션 조건과 동일)
+           "AND (:positions IS NULL OR EXISTS (SELECT 1 FROM DevTechstack pdt JOIN pdt.techstack pt LEFT JOIN pt.parentStack proot " +
+           "WHERE pdt.member = m AND ((pt.parentStack IS NULL AND pt.name IN :positions) " +
+           "OR (proot.parentStack IS NULL AND proot.name IN :positions)))) " +
            "ORDER BY m.createdAt DESC")
     Page<Member> findDevelopersByFilters(
             @Param("viewerId") Long viewerId,
             @Param("categories") List<CategoryGenre> categories,
             @Param("techstackNames") List<TechName> techstackNames,
+            @Param("positions") List<TechName> positions,
             Pageable pageable);
 
     @Query("SELECT m FROM Member m WHERE m.clerkId = :clerkId AND m.used = 'ACTIVE'")
@@ -62,6 +68,13 @@ public interface MemberRepository extends JpaRepository<Member, Long>, MemberQue
     @Modifying(flushAutomatically = true)
     @Query(value = "UPDATE member SET created_by = NULL, updated_by = NULL WHERE member_id = :id", nativeQuery = true)
     int clearAuditColumns(@Param("id") Long id);
+
+    // github_username 컬럼만 갱신한다. 엔티티 dirty checking은 모든 컬럼을 UPDATE해서 그사이 커밋된 다른 변경을 되돌릴 수 있다.
+    // 외부 API 호출을 트랜잭션 밖에서 마친 뒤 짧은 트랜잭션으로 실행되도록 메서드에 트랜잭션을 둔다.
+    @Transactional
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE Member m SET m.githubUsername = :githubUsername, m.updatedAt = CURRENT_TIMESTAMP WHERE m.id = :id")
+    int updateGithubUsername(@Param("id") Long id, @Param("githubUsername") String githubUsername);
 
     @Query("SELECT COUNT(m) > 0 FROM Member m WHERE m.clerkId = :clerkId AND m.used = 'ACTIVE'")
     boolean existsByClerkId(@Param("clerkId") String clerkId);

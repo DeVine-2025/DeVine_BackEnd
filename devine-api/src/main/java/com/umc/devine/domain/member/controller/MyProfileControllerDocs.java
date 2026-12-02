@@ -145,4 +145,14 @@ public interface MyProfileControllerDocs {
             @Parameter(hidden = true) @CurrentMember Member member,
             @ParameterObject @ModelAttribute @Valid MemberReqDTO.GitRepoSyncDTO dto
     );
+
+    @Operation(summary = "내 GitHub 연결 상태 조회 API", description = "내 GitHub 연결 여부와 연결된 GitHub username을 조회합니다. 연결 여부는 리포트 생성, 레포 동기화와 같은 기준(Clerk에서 GitHub 토큰을 받을 수 있는지)으로 판단합니다. 조회할 때 저장된 GitHub username을 최신 값으로 갱신하고, 연결이 끊겼으면 비웁니다. GitHub 계정 연결 자체는 프론트 Clerk SDK에서 진행하고, 연결을 마친 뒤 이 API를 다시 호출하면 됩니다.")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "조회 성공"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "인증이 필요합니다."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "502", description = "Clerk API 호출에 실패했습니다. (AUTH502_1, 연결 안 됨과 구분)")
+    })
+    ApiResponse<MemberResDTO.GithubLinkStatusDTO> getGithubLinkStatus(
+            @Parameter(hidden = true) @CurrentMember Member member
+    );
 }

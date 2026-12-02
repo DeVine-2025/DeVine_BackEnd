@@ -80,8 +80,9 @@ public class MatchingQueryServiceImpl implements MatchingQueryService {
                     Long devId = matching.getMember().getId();
                     List<MemberCategory> categories = categoryMap.getOrDefault(devId, List.of());
                     List<DevTechstack> techstacks = techstackMap.getOrDefault(devId, List.of());
+                    boolean blocked = excluded.contains(devId);
                     return MatchingConverter.toDeveloperMatchingInfo(matching, categories, techstacks,
-                            !excluded.contains(devId) && matching.getMember().getDisclosure());
+                            !blocked && matching.getMember().getDisclosure(), !blocked);
                 })
                 .toList();
 
