@@ -157,6 +157,7 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
             Page<Member> result = memberRepository.findDevelopersByFilters(null,
                     null,
                     null,
+                    null,
                     PageRequest.of(0, 10)
             );
 
@@ -177,6 +178,7 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
             // when
             Page<Member> result = memberRepository.findDevelopersByFilters(null,
                     List.of(CategoryGenre.HEALTHCARE),
+                    null,
                     null,
                     PageRequest.of(0, 10)
             );
@@ -201,6 +203,7 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
             Page<Member> result = memberRepository.findDevelopersByFilters(null,
                     null,
                     List.of(TechName.JAVA),
+                    null,
                     PageRequest.of(0, 10)
             );
 
@@ -223,6 +226,7 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
 
             // when
             Page<Member> result = memberRepository.findDevelopersByFilters(null,
+                    null,
                     null,
                     null,
                     PageRequest.of(0, 10)

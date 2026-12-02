@@ -5,6 +5,7 @@ import com.umc.devine.domain.member.enums.ContactType;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.techstack.enums.TechGenre;
+import com.umc.devine.domain.techstack.enums.TechName;
 import com.umc.devine.domain.techstack.enums.TechstackSource;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
@@ -100,7 +101,10 @@ public class MemberResDTO {
     public record MemberListItemDTO(
             MemberDetailDTO member,
             List<CategoryGenre> domains,
-            List<TechstackItemDTO> techstacks
+            List<TechstackItemDTO> techstacks,
+
+            @Schema(description = "포지션 목록 (보유 기술스택의 최상위 스택 기준, 없으면 빈 배열)", example = "[\"BACKEND\", \"FRONTEND\"]")
+            List<TechName> positions
     ){}
 
     @Builder
@@ -178,6 +182,9 @@ public class MemberResDTO {
 
             @Schema(description = "기술스택 목록")
             List<TechstackItemDTO> techstacks,
+
+            @Schema(description = "포지션 목록 (보유 기술스택의 최상위 스택 기준, 없으면 빈 배열)", example = "[\"BACKEND\", \"FRONTEND\"]")
+            List<TechName> positions,
 
             @Schema(description = "총 추천 점수 (100점 만점)", example = "83.0")
             Double totalScore,

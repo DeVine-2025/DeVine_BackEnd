@@ -85,6 +85,40 @@ class MemberControllerTest extends ControllerIntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("개발자 검색 포지션 필터에 허용값 외 값이 오면 400")
+    void searchDevelopers_invalidPosition_badRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/members/search")
+                        .with(authentication(testAuth))
+                        .param("positions", "BACKEND", "JAVA")
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andDo(print())
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("개발자 추천 포지션 필터에 허용값 외 값이 오면 400")
+    void recommendDevelopers_invalidPosition_badRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/members/recommend")
+                        .with(authentication(testAuth))
+                        .param("positions", "JAVA")
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andDo(print())
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("개발자 검색 포지션 필터에 허용값과 빈 값이 함께 오면 성공")
+    void searchDevelopers_validPositionsWithBlank_success() throws Exception {
+        mockMvc.perform(get("/api/v1/members/search")
+                        .with(authentication(testAuth))
+                        .param("positions", "", "FRONTEND", "INFRA")
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isSuccess").value(true));
+    }
+
+    @Test
     @DisplayName("개발자 추천 프리뷰 조회 성공")
     void getRecommendDevelopersPreview_success() throws Exception {
         mockMvc.perform(get("/api/v1/members/recommend/preview")

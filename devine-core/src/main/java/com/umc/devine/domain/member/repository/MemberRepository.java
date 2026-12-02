@@ -41,11 +41,16 @@ public interface MemberRepository extends JpaRepository<Member, Long>, MemberQue
            "AND NOT EXISTS (SELECT 1 FROM MemberBlock b WHERE (b.blocker.id = :viewerId AND b.target = m) OR (b.target.id = :viewerId AND b.blocker = m)) " +
            "AND (:categories IS NULL OR EXISTS (SELECT 1 FROM MemberCategory mc WHERE mc.member = m AND mc.category.genre IN :categories)) " +
            "AND (:techstackNames IS NULL OR EXISTS (SELECT 1 FROM DevTechstack dt WHERE dt.member = m AND dt.techstack.name IN :techstackNames)) " +
+           // 포지션: 보유 기술스택의 최상위 스택 기준 (추천 쿼리의 포지션 조건과 동일)
+           "AND (:positions IS NULL OR EXISTS (SELECT 1 FROM DevTechstack pdt JOIN pdt.techstack pt LEFT JOIN pt.parentStack proot " +
+           "WHERE pdt.member = m AND ((pt.parentStack IS NULL AND pt.name IN :positions) " +
+           "OR (proot.parentStack IS NULL AND proot.name IN :positions)))) " +
            "ORDER BY m.createdAt DESC")
     Page<Member> findDevelopersByFilters(
             @Param("viewerId") Long viewerId,
             @Param("categories") List<CategoryGenre> categories,
             @Param("techstackNames") List<TechName> techstackNames,
+            @Param("positions") List<TechName> positions,
             Pageable pageable);
 
     @Query("SELECT m FROM Member m WHERE m.clerkId = :clerkId AND m.used = 'ACTIVE'")

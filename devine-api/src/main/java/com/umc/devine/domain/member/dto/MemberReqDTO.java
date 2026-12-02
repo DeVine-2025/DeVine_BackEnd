@@ -1,6 +1,7 @@
 package com.umc.devine.domain.member.dto;
 
 import com.umc.devine.domain.category.enums.CategoryGenre;
+import com.umc.devine.domain.member.enums.DeveloperPosition;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.techstack.enums.TechName;
 import com.umc.devine.domain.project.enums.ProjectStatus;
@@ -155,6 +156,15 @@ public class MemberReqDTO {
             @Schema(description = "프로젝트 ID (선택, 없으면 전체 공개 개발자 조회)", nullable = true)
             Long projectId,
 
+            @Schema(description = "카테고리 목록 (HEALTHCARE, FINTECH, ECOMMERCE, EDUCATION, SOCIAL, ENTERTAINMENT, AI_DATA, ETC), 복수 선택 가능", nullable = true)
+            List<CategoryGenre> categories,
+
+            @Schema(description = "기술 스택 이름 목록 (JAVA, JAVASCRIPT, REACT, SPRINGBOOT 등), 복수 선택 가능", nullable = true)
+            List<TechName> techstackNames,
+
+            @Schema(description = "포지션 목록 (BACKEND, FRONTEND, INFRA), 복수 선택 가능. 보유 기술스택의 최상위 스택 기준", nullable = true)
+            List<DeveloperPosition> positions,
+
             @Schema(description = "페이지 번호 (1부터 시작)", example = "1", defaultValue = "1")
             @Min(value = 1, message = "페이지 번호는 1 이상이어야 합니다.")
             Integer page,
@@ -181,6 +191,9 @@ public class MemberReqDTO {
 
             @Schema(description = "기술 스택 이름 목록 (JAVA, JAVASCRIPT, REACT, SPRINGBOOT 등), 복수 선택 가능", nullable = true)
             List<TechName> techstackNames,
+
+            @Schema(description = "포지션 목록 (BACKEND, FRONTEND, INFRA), 복수 선택 가능. 보유 기술스택의 최상위 스택 기준", nullable = true)
+            List<DeveloperPosition> positions,
 
             @Schema(description = "페이지 번호 (1부터 시작)", example = "1", defaultValue = "1")
             @Min(value = 1, message = "페이지 번호는 1 이상이어야 합니다.")

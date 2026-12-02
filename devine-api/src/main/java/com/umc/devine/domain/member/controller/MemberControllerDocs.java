@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 @Tag(name = "Members", description = "특정 회원, 전체 회원 조회 관련 API")
 public interface MemberControllerDocs {
 
-    @Operation(summary = "프로젝트에 맞는 개발자 추천 API (페이지네이션 포함)", description = "프로젝트에 맞는 개발자를 추천하는 API입니다. projectId를 기반으로 해당 프로젝트의 카테고리에 맞는 개발자를 추천합니다.")
+    @Operation(summary = "프로젝트에 맞는 개발자 추천 API (페이지네이션 포함)", description = "프로젝트에 맞는 개발자를 추천하는 API입니다. projectId를 기반으로 해당 프로젝트의 카테고리에 맞는 개발자를 추천합니다. categories(도메인 목록), techstackNames(기술스택 목록), positions(포지션 목록) 파라미터로 추천 결과를 필터링할 수 있습니다. 같은 조건 안에서는 하나라도 일치하면 포함하고, 조건끼리는 모두 만족해야 합니다. 페이지와 총 개수는 필터 결과 기준입니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "OK, 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 요청입니다."),
@@ -56,7 +56,7 @@ public interface MemberControllerDocs {
             int limit
     );
 
-    @Operation(summary = "개발자 검색 API (페이지네이션 포함)", description = "조건에 따라 개발자를 검색하는 API입니다. categories(도메인 목록), techstackNames(기술스택 목록) 파라미터로 필터링할 수 있습니다. 복수 선택 가능하며, 모든 파라미터는 선택적이고 지정하지 않으면 해당 조건은 무시됩니다.")
+    @Operation(summary = "개발자 검색 API (페이지네이션 포함)", description = "조건에 따라 개발자를 검색하는 API입니다. categories(도메인 목록), techstackNames(기술스택 목록), positions(포지션 목록) 파라미터로 필터링할 수 있습니다. 복수 선택 가능하며, 모든 파라미터는 선택적이고 지정하지 않으면 해당 조건은 무시됩니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "OK, 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 요청입니다.")
