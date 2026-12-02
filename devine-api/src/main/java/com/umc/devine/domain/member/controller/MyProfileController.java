@@ -155,4 +155,15 @@ public class MyProfileController implements MyProfileControllerDocs {
         PagedResponse<MemberResDTO.GitRepoDTO> response = memberCommandService.syncGitHubRepositories(member, dto);
         return ApiResponse.onSuccess(code, response);
     }
+
+    // 내 GitHub 연결 상태 조회
+    @Override
+    @GetMapping("/me/github")
+    public ApiResponse<MemberResDTO.GithubLinkStatusDTO> getGithubLinkStatus(
+            @CurrentMember Member member
+    ) {
+        MemberSuccessCode code = MemberSuccessCode.FOUND_GITHUB_LINK_STATUS;
+        MemberResDTO.GithubLinkStatusDTO response = memberCommandService.syncGithubLinkStatus(member);
+        return ApiResponse.onSuccess(code, response);
+    }
 }
