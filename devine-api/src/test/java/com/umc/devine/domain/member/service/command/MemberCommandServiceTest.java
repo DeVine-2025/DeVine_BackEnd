@@ -387,7 +387,9 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
             MemberResDTO.MemberProfileDTO result = memberCommandService.updateMember(testMember, dto);
 
             // then
-            assertThat(result.contacts()).hasSize(2);
+            assertThat(result.contacts())
+                    .extracting(MemberResDTO.ContactDTO::type)
+                    .containsExactlyInAnyOrder(ContactType.EMAIL, ContactType.GITHUB);
         }
 
         @Test

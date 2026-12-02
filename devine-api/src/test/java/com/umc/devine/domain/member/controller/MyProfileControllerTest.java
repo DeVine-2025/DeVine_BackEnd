@@ -5,10 +5,13 @@ import com.umc.devine.domain.category.entity.Category;
 import com.umc.devine.domain.category.enums.CategoryGenre;
 import com.umc.devine.domain.category.repository.CategoryRepository;
 import com.umc.devine.domain.member.dto.MemberReqDTO;
+import com.umc.devine.domain.member.entity.Contact;
 import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.entity.Terms;
+import com.umc.devine.domain.member.enums.ContactType;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
+import com.umc.devine.domain.member.repository.ContactRepository;
 import com.umc.devine.domain.member.repository.MemberRepository;
 import com.umc.devine.domain.member.repository.TermsRepository;
 import com.umc.devine.domain.techstack.entity.Techstack;
@@ -30,6 +33,7 @@ import org.springframework.security.core.Authentication;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
@@ -42,6 +46,9 @@ class MyProfileControllerTest extends ControllerIntegrationTestSupport {
 
     @Autowired
     private TermsRepository termsRepository;
+
+    @Autowired
+    private ContactRepository contactRepository;
 
     @Autowired
     private CategoryRepository categoryRepository;
@@ -122,6 +129,50 @@ class MyProfileControllerTest extends ControllerIntegrationTestSupport {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.isSuccess").value(true))
                     .andExpect(jsonPath("$.result.member.nickname").value("updateduser"));
+        }
+
+        @Test
+        @DisplayName("contacts를 빈 배열로 보내면 기존 연락처 전체 삭제")
+        void patchMember_emptyContacts_deletesAll() throws Exception {
+            saveContacts(ContactType.EMAIL, ContactType.GITHUB);
+
+            mockMvc.perform(patch("/api/v1/members/me")
+                            .with(authentication(testAuth))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"contacts\":[]}"))
+                    .andDo(print())
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result.contacts").isEmpty());
+
+            assertThat(contactRepository.findAllByMember(testMember)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("contacts 필드가 없으면 기존 연락처 유지")
+        void patchMember_missingContacts_keepsExisting() throws Exception {
+            saveContacts(ContactType.EMAIL, ContactType.GITHUB);
+
+            mockMvc.perform(patch("/api/v1/members/me")
+                            .with(authentication(testAuth))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andDo(print())
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result.contacts.length()").value(2));
+
+            assertThat(contactRepository.findAllByMember(testMember))
+                    .extracting(Contact::getContactType)
+                    .containsExactlyInAnyOrder(ContactType.EMAIL, ContactType.GITHUB);
+        }
+
+        private void saveContacts(ContactType... types) {
+            for (ContactType type : types) {
+                contactRepository.save(Contact.builder()
+                        .contactType(type)
+                        .value(type.name().toLowerCase() + "-value")
+                        .member(testMember)
+                        .build());
+            }
         }
     }
 
