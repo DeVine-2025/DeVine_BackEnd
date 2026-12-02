@@ -107,7 +107,7 @@ class MemberBlockEffectsTest extends IntegrationTestSupport {
     void filtersBeforePaginationAndTotals() {
         blocks.block(dev, pm.getNickname());
         var projectResult = projectQueries.searchProjects(dev,
-                new ProjectReqDTO.SearchProjectReq(null, null, null, null, null, 1, 1));
+                new ProjectReqDTO.SearchProjectReq(null, null, null, null, null, null, 1, 1));
         assertThat(projectResult.projects().getTotalElements()).isZero();
         var memberResult = memberQueries.searchDevelopers(dev, new MemberReqDTO.SearchDeveloperDTO(null, null, null, 1, 100));
         assertThat(memberResult.getContent()).extracting(item -> item.member().nickname()).doesNotContain(pm.getNickname());

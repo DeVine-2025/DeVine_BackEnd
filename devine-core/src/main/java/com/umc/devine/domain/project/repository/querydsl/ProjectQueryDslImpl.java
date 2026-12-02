@@ -1,6 +1,8 @@
 package com.umc.devine.domain.project.repository.querydsl;
 
 import com.querydsl.core.types.Predicate;
+import com.querydsl.core.types.dsl.CaseBuilder;
+import com.querydsl.core.types.dsl.NumberExpression;
 import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import com.umc.devine.domain.project.entity.Project;
@@ -37,11 +39,23 @@ public class ProjectQueryDslImpl implements ProjectQueryDsl {
                 .leftJoin(project.category).fetchJoin()
                 .leftJoin(project.member).fetchJoin()
                 .where(predicate)
-                .orderBy(project.createdAt.desc())
+                // 모집 중 → 진행 중 → 완료, 같은 상태 안에서는 최신순 (id는 페이지 경계에서 순서를 고정하는 용도)
+                .orderBy(statusOrder(project).asc(), project.createdAt.desc(), project.id.desc())
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize())
                 .fetch();
 
         return new PageImpl<>(content, pageable, total);
+    }
+
+    // ProjectStatus.LISTABLE에 나열된 순서를 정렬 순위로 쓴다
+    private NumberExpression<Integer> statusOrder(QProject project) {
+        List<ProjectStatus> order = ProjectStatus.LISTABLE;
+        CaseBuilder.Cases<Integer, NumberExpression<Integer>> cases =
+                new CaseBuilder().when(project.status.eq(order.get(0))).then(0);
+        for (int rank = 1; rank < order.size(); rank++) {
+            cases = cases.when(project.status.eq(order.get(rank))).then(rank);
+        }
+        return cases.otherwise(order.size());
     }
 }

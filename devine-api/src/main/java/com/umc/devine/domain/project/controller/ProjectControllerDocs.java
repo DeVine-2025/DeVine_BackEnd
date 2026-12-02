@@ -113,9 +113,17 @@ public interface ProjectControllerDocs {
         })
         ApiResponse<ProjectResDTO.WeeklyBestProjectsRes> getWeeklyBestProjects(@CurrentMember(required = false) Member viewer);
 
-        @Operation(summary = "프로젝트 필터링 조회 (프로젝트/개발자 보기 탭 하단)", description = "다양한 필터 조건으로 프로젝트를 검색합니다.")
+        @Operation(summary = "프로젝트 필터링 조회 (프로젝트/개발자 보기 탭 하단)", description = """
+                                        다양한 필터 조건으로 프로젝트를 검색합니다. 홈 최신 목록과 탐색이 함께 사용합니다.
+
+                                        - 노출 상태: 모집 중(RECRUITING), 진행 중(IN_PROGRESS), 완료(COMPLETED). 마감일 지남·마감·삭제·숨김 프로젝트는 제외됩니다.
+                                        - 모집 중은 모집 마감일이 지나지 않은 프로젝트만 나옵니다.
+                                        - 정렬: 모집 중 → 진행 중 → 완료 순, 같은 상태 안에서는 최신 등록순
+                                        - statuses로 상태를 좁힐 수 있습니다. 생략하면 세 상태 전부이며, 허용되지 않는 상태를 보내면 400입니다.
+                                        """)
         @ApiResponses({
-                        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "프로젝트 검색 성공", content = @Content(schema = @Schema(implementation = ProjectResDTO.SearchProjectsRes.class)))
+                        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "프로젝트 검색 성공", content = @Content(schema = @Schema(implementation = ProjectResDTO.SearchProjectsRes.class))),
+                        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "허용되지 않는 상태(statuses) 등 잘못된 검색 조건")
         })
         ApiResponse<ProjectResDTO.SearchProjectsRes> searchProjects(
             @CurrentMember(required = false) Member viewer,

@@ -148,7 +148,8 @@ public class ProjectQueryServiceImpl implements ProjectQueryService {
                 request.categories(),
                 request.durationRanges(),
                 request.positions(),
-                request.techstackNames()
+                request.techstackNames(),
+                request.statuses()
         );
         List<Long> excluded = viewer == null ? List.of() : blockRepository.findExcludedMemberIds(viewer.getId());
         if (!excluded.isEmpty()) {
