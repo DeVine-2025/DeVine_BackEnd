@@ -133,7 +133,7 @@ class HiddenProjectAccessTest extends IntegrationTestSupport {
 
             // when & then
             assertThatThrownBy(() ->
-                    matchingCommandService.applyToProject(developer, project.getId(), ProjectPart.BACKEND))
+                    matchingCommandService.applyToProject(developer, project.getId(), ProjectPart.BACKEND, null))
                     .isInstanceOf(MatchingException.class);
         }
 
@@ -157,7 +157,7 @@ class HiddenProjectAccessTest extends IntegrationTestSupport {
             Project project = createRecruitingProject();
 
             // when & then
-            assertThat(matchingCommandService.applyToProject(developer, project.getId(), ProjectPart.BACKEND))
+            assertThat(matchingCommandService.applyToProject(developer, project.getId(), ProjectPart.BACKEND, null))
                     .isNotNull();
         }
     }
