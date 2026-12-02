@@ -1,6 +1,7 @@
 package com.umc.devine.domain.member.repository;
 
 import com.umc.devine.domain.category.enums.CategoryGenre;
+import com.umc.devine.domain.member.enums.DeveloperPosition;
 import com.umc.devine.domain.techstack.enums.TechName;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Repository
 @RequiredArgsConstructor
@@ -143,7 +145,7 @@ public class MemberRecommendRepository {
                 techstack_ratio * 100                                    AS techstack_score_percent,
                 domain_match
             FROM scores
-            ORDER BY total_score DESC
+            ORDER BY total_score DESC, member_id ASC
             LIMIT :limit OFFSET :offset
             """;
 
@@ -265,7 +267,7 @@ public class MemberRecommendRepository {
     public record DeveloperFilter(
             List<CategoryGenre> categories,
             List<TechName> techstackNames,
-            List<TechName> positions
+            List<DeveloperPosition> positions
     ) {
         public static DeveloperFilter none() {
             return new DeveloperFilter(List.of(), List.of(), List.of());
@@ -327,11 +329,12 @@ public class MemberRecommendRepository {
         return clause.toString();
     }
 
+    // 빈 문자열 파라미터는 null 원소로 바인딩되므로 null만 있는 목록은 조건 없음으로 본다
     private static boolean hasValues(List<?> values) {
-        return values != null && !values.isEmpty();
+        return values != null && values.stream().anyMatch(Objects::nonNull);
     }
 
     private static List<String> toNames(List<? extends Enum<?>> values) {
-        return values.stream().map(Enum::name).distinct().toList();
+        return values.stream().filter(Objects::nonNull).map(Enum::name).distinct().toList();
     }
 }
