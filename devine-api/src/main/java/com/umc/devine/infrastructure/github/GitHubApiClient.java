@@ -50,7 +50,8 @@ public class GitHubApiClient {
         String url = GITHUB_API_BASE_URL + "/user";
 
         try {
-            return restClient.get()
+            // 응답이 없을 때 무한정 기다리지 않도록 read timeout이 있는 클라이언트 사용
+            return externalApiRestClient.get()
                     .uri(url)
                     .header("Authorization", "Bearer " + accessToken)
                     .header("Accept", "application/vnd.github+json")

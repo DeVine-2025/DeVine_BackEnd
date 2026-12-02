@@ -52,6 +52,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -272,21 +273,33 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         memberRepository.save(member);
     }
 
+    /**
+     * 외부 API(Clerk, GitHub) 호출은 트랜잭션 밖에서 하고, username 갱신만 짧은 트랜잭션의 컬럼 단위 쿼리로 처리한다.
+     * SUPPORTS라 컨트롤러에서 호출되면 트랜잭션 없이 실행되고, 갱신 쿼리는 레포지토리 메서드의 트랜잭션에서 실행된다.
+     * 엔티티를 수정하지 않으므로 dirty checking으로 다른 컬럼을 덮어쓰지 않는다.
+     */
     @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
     public MemberResDTO.GithubLinkStatusDTO syncGithubLinkStatus(Member member) {
-        // 연결 여부는 리포트 생성, 레포 동기화와 같은 기준(GitHub 토큰)으로 판단
-        Optional<String> accessToken = callClerk(() -> clerkApiClient.findGitHubAccessToken(member.getClerkId()));
+        String savedUsername = member.getGithubUsername();
 
-        if (accessToken.isEmpty()) {
-            member.updateGithubUsername(null);
+        // 연결 여부는 리포트 생성, 레포 동기화와 같은 기준(GitHub 토큰)으로 판단
+        Optional<ClerkApiClient.GitHubToken> token = callClerk(() -> clerkApiClient.findGitHubToken(member.getClerkId()));
+
+        if (token.isEmpty()) {
+            if (savedUsername != null) {
+                memberRepository.updateGithubUsername(member.getId(), null);
+            }
             return MemberConverter.toGithubLinkStatusDTO(false, null);
         }
 
-        String githubUsername = callClerk(() -> clerkApiClient.findGitHubUsername(member.getClerkId()))
-                .orElseGet(() -> findGithubLogin(accessToken.get(), member.getGithubUsername()));
+        // username은 토큰이 속한 GitHub 계정 기준. Clerk에 없으면 같은 토큰으로 GitHub /user 조회
+        String githubUsername = callClerk(() -> clerkApiClient.findGitHubUsername(
+                        member.getClerkId(), token.get().externalAccountId()))
+                .orElseGet(() -> findGithubLogin(token.get().accessToken(), savedUsername));
 
-        if (githubUsername != null && !githubUsername.equals(member.getGithubUsername())) {
-            member.updateGithubUsername(githubUsername);
+        if (githubUsername != null && !githubUsername.equals(savedUsername)) {
+            memberRepository.updateGithubUsername(member.getId(), githubUsername);
         }
         return MemberConverter.toGithubLinkStatusDTO(true, githubUsername);
     }
@@ -295,8 +308,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     private <T> T callClerk(Supplier<T> call) {
         try {
             return call.get();
-        } catch (RuntimeException e) {
-            log.warn("[GitHub 연결 상태] Clerk API 호출 실패: {}", e.getMessage());
+        } catch (IllegalStateException e) {
+            log.warn("[GitHub 연결 상태] Clerk API 호출 실패", e);
             throw new AuthException(AuthErrorReason.CLERK_API_ERROR);
         }
     }
@@ -304,12 +317,13 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     // Clerk 정보에 username이 없을 때 GitHub /user로 조회. 실패하면 저장된 값을 그대로 사용
     private String findGithubLogin(String accessToken, String savedUsername) {
         try {
-            Object login = gitHubApiClient.getUserInfo(accessToken).get("login");
+            Map<String, Object> userInfo = gitHubApiClient.getUserInfo(accessToken);
+            Object login = userInfo == null ? null : userInfo.get("login");
             if (login instanceof String value && !value.isBlank()) {
                 return value;
             }
         } catch (AuthException e) {
-            log.warn("[GitHub 연결 상태] GitHub 사용자 조회 실패: {}", e.getMessage());
+            log.warn("[GitHub 연결 상태] GitHub 사용자 조회 실패", e);
         }
         return savedUsername;
     }

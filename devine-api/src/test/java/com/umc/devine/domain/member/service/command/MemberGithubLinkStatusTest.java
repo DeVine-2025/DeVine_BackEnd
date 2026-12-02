@@ -22,6 +22,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -31,6 +32,7 @@ class MemberGithubLinkStatusTest extends IntegrationTestSupport {
 
     private static final String CLERK_ID = "clerk_github_link";
     private static final String ACCESS_TOKEN = "gho_test_token";
+    private static final String ACCOUNT_ID = "eac_github";
 
     @Autowired private MemberCommandService memberCommandService;
     @Autowired private MemberRepository memberRepository;
@@ -57,8 +59,8 @@ class MemberGithubLinkStatusTest extends IntegrationTestSupport {
     @DisplayName("연결된 경우 Clerk의 username을 내려주고 DB에 저장한다")
     void linked_savesClerkUsername() {
         // given
-        given(clerkApiClient.findGitHubAccessToken(CLERK_ID)).willReturn(Optional.of(ACCESS_TOKEN));
-        given(clerkApiClient.findGitHubUsername(CLERK_ID)).willReturn(Optional.of("octocat"));
+        given(clerkApiClient.findGitHubToken(CLERK_ID)).willReturn(Optional.of(new ClerkApiClient.GitHubToken(ACCESS_TOKEN, ACCOUNT_ID)));
+        given(clerkApiClient.findGitHubUsername(CLERK_ID, ACCOUNT_ID)).willReturn(Optional.of("octocat"));
 
         // when
         MemberResDTO.GithubLinkStatusDTO result = memberCommandService.syncGithubLinkStatus(member);
@@ -75,8 +77,8 @@ class MemberGithubLinkStatusTest extends IntegrationTestSupport {
     void linked_updatesChangedUsername() {
         // given
         member.updateGithubUsername("old-account");
-        given(clerkApiClient.findGitHubAccessToken(CLERK_ID)).willReturn(Optional.of(ACCESS_TOKEN));
-        given(clerkApiClient.findGitHubUsername(CLERK_ID)).willReturn(Optional.of("new-account"));
+        given(clerkApiClient.findGitHubToken(CLERK_ID)).willReturn(Optional.of(new ClerkApiClient.GitHubToken(ACCESS_TOKEN, ACCOUNT_ID)));
+        given(clerkApiClient.findGitHubUsername(CLERK_ID, ACCOUNT_ID)).willReturn(Optional.of("new-account"));
 
         // when
         MemberResDTO.GithubLinkStatusDTO result = memberCommandService.syncGithubLinkStatus(member);
@@ -91,7 +93,7 @@ class MemberGithubLinkStatusTest extends IntegrationTestSupport {
     void notLinked_clearsUsername() {
         // given
         member.updateGithubUsername("old-account");
-        given(clerkApiClient.findGitHubAccessToken(CLERK_ID)).willReturn(Optional.empty());
+        given(clerkApiClient.findGitHubToken(CLERK_ID)).willReturn(Optional.empty());
 
         // when
         MemberResDTO.GithubLinkStatusDTO result = memberCommandService.syncGithubLinkStatus(member);
@@ -100,15 +102,15 @@ class MemberGithubLinkStatusTest extends IntegrationTestSupport {
         assertThat(result.githubLinked()).isFalse();
         assertThat(result.githubUsername()).isNull();
         assertThat(savedGithubUsername()).isNull();
-        verify(clerkApiClient, never()).findGitHubUsername(anyString());
+        verify(clerkApiClient, never()).findGitHubUsername(anyString(), any());
     }
 
     @Test
     @DisplayName("Clerk 정보에 username이 없으면 GitHub /user의 login을 사용한다")
     void linked_noClerkUsername_usesGithubLogin() {
         // given
-        given(clerkApiClient.findGitHubAccessToken(CLERK_ID)).willReturn(Optional.of(ACCESS_TOKEN));
-        given(clerkApiClient.findGitHubUsername(CLERK_ID)).willReturn(Optional.empty());
+        given(clerkApiClient.findGitHubToken(CLERK_ID)).willReturn(Optional.of(new ClerkApiClient.GitHubToken(ACCESS_TOKEN, ACCOUNT_ID)));
+        given(clerkApiClient.findGitHubUsername(CLERK_ID, ACCOUNT_ID)).willReturn(Optional.empty());
         given(gitHubApiClient.getUserInfo(ACCESS_TOKEN)).willReturn(Map.of("login", "github-login"));
 
         // when
@@ -125,8 +127,8 @@ class MemberGithubLinkStatusTest extends IntegrationTestSupport {
     void linked_githubLookupFails_keepsSavedUsername() {
         // given
         member.updateGithubUsername("saved-account");
-        given(clerkApiClient.findGitHubAccessToken(CLERK_ID)).willReturn(Optional.of(ACCESS_TOKEN));
-        given(clerkApiClient.findGitHubUsername(CLERK_ID)).willReturn(Optional.empty());
+        given(clerkApiClient.findGitHubToken(CLERK_ID)).willReturn(Optional.of(new ClerkApiClient.GitHubToken(ACCESS_TOKEN, ACCOUNT_ID)));
+        given(clerkApiClient.findGitHubUsername(CLERK_ID, ACCOUNT_ID)).willReturn(Optional.empty());
         given(gitHubApiClient.getUserInfo(ACCESS_TOKEN))
                 .willThrow(new AuthException(AuthErrorReason.GITHUB_API_ERROR));
 
@@ -144,7 +146,7 @@ class MemberGithubLinkStatusTest extends IntegrationTestSupport {
     void clerkTokenLookupFails_throwsClerkApiError() {
         // given
         member.updateGithubUsername("saved-account");
-        given(clerkApiClient.findGitHubAccessToken(CLERK_ID))
+        given(clerkApiClient.findGitHubToken(CLERK_ID))
                 .willThrow(new IllegalStateException("Clerk GitHub 토큰 조회 실패: HTTP 500"));
 
         // when & then
@@ -158,8 +160,8 @@ class MemberGithubLinkStatusTest extends IntegrationTestSupport {
     @DisplayName("Clerk 사용자 조회가 실패하면 AUTH502_1로 응답한다")
     void clerkUserLookupFails_throwsClerkApiError() {
         // given
-        given(clerkApiClient.findGitHubAccessToken(CLERK_ID)).willReturn(Optional.of(ACCESS_TOKEN));
-        given(clerkApiClient.findGitHubUsername(CLERK_ID))
+        given(clerkApiClient.findGitHubToken(CLERK_ID)).willReturn(Optional.of(new ClerkApiClient.GitHubToken(ACCESS_TOKEN, ACCOUNT_ID)));
+        given(clerkApiClient.findGitHubUsername(CLERK_ID, ACCOUNT_ID))
                 .willThrow(new IllegalStateException("Clerk 사용자 조회 실패"));
 
         // when & then
