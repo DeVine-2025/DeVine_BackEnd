@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -62,6 +63,13 @@ public interface MemberRepository extends JpaRepository<Member, Long>, MemberQue
     @Modifying(flushAutomatically = true)
     @Query(value = "UPDATE member SET created_by = NULL, updated_by = NULL WHERE member_id = :id", nativeQuery = true)
     int clearAuditColumns(@Param("id") Long id);
+
+    // github_username 컬럼만 갱신한다. 엔티티 dirty checking은 모든 컬럼을 UPDATE해서 그사이 커밋된 다른 변경을 되돌릴 수 있다.
+    // 외부 API 호출을 트랜잭션 밖에서 마친 뒤 짧은 트랜잭션으로 실행되도록 메서드에 트랜잭션을 둔다.
+    @Transactional
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE Member m SET m.githubUsername = :githubUsername, m.updatedAt = CURRENT_TIMESTAMP WHERE m.id = :id")
+    int updateGithubUsername(@Param("id") Long id, @Param("githubUsername") String githubUsername);
 
     @Query("SELECT COUNT(m) > 0 FROM Member m WHERE m.clerkId = :clerkId AND m.used = 'ACTIVE'")
     boolean existsByClerkId(@Param("clerkId") String clerkId);
