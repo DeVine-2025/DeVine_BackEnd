@@ -131,6 +131,11 @@ class WebSocketConnectionIntegrationTest extends IntegrationTestSupport {
                 .toList());
         chatRoomRepository.deleteById(roomId);
         memberRepository.deleteAllById(List.of(sender.getId(), receiver.getId()));
+
+        // disconnect()가 반환돼도 서버의 세션 제거는 아직 진행 중일 수 있으므로, 레지스트리가
+        // 빌 때까지 기다려 다음 테스트가 빈 레지스트리에서 시작하도록 한다.
+        await().atMost(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .untilAsserted(() -> assertThat(sessionRegistry.getAllSessions()).isEmpty());
     }
 
     @Test
