@@ -4,6 +4,7 @@ import com.umc.devine.domain.coupon.dto.CouponResDTO;
 import com.umc.devine.domain.coupon.entity.Coupon;
 import com.umc.devine.domain.coupon.entity.CouponCode;
 import com.umc.devine.domain.coupon.enums.DiscountType;
+import com.umc.devine.domain.coupon.enums.MemberCouponStatus;
 import com.umc.devine.domain.coupon.exception.CouponException;
 import com.umc.devine.domain.coupon.exception.code.CouponErrorReason;
 import com.umc.devine.domain.coupon.repository.CouponCodeRepository;
@@ -13,6 +14,8 @@ import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.repository.MemberRepository;
+import com.umc.devine.domain.ticket.entity.MemberReportCredit;
+import com.umc.devine.domain.ticket.repository.MemberReportCreditRepository;
 import com.umc.devine.support.IntegrationTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +49,9 @@ class CouponCommandServiceTest extends IntegrationTestSupport {
     @Autowired
     private MemberRepository memberRepository;
 
+    @Autowired
+    private MemberReportCreditRepository memberReportCreditRepository;
+
     private Member member;
     private Coupon coupon;
 
@@ -75,6 +81,7 @@ class CouponCommandServiceTest extends IntegrationTestSupport {
         memberCouponRepository.deleteAll();
         couponCodeRepository.deleteAll();
         couponRepository.deleteAll();
+        memberReportCreditRepository.deleteAll();
         memberRepository.deleteAll();
     }
 
@@ -172,6 +179,70 @@ class CouponCommandServiceTest extends IntegrationTestSupport {
                     .isInstanceOf(CouponException.class)
                     .satisfies(e -> assertThat(((CouponException) e).getReason())
                             .isEqualTo(CouponErrorReason.COUPON_NOT_USABLE));
+        }
+    }
+
+    @Nested
+    @DisplayName("registerByCode - 생성권 지급(TICKET) 쿠폰")
+    class RegisterTicketCoupon {
+
+        private Coupon ticketCoupon(long count) {
+            return couponRepository.save(Coupon.builder()
+                    .name("SOPT 생성권 쿠폰")
+                    .discountType(DiscountType.TICKET)
+                    .discountValue(count)
+                    .issuedCount(10)
+                    .usedCount(0)
+                    .validFrom(LocalDateTime.now().minusDays(1))
+                    .validUntil(LocalDateTime.now().plusDays(7))
+                    .isActive(true)
+                    .build());
+        }
+
+        private int remainingCredits(Member target) {
+            return memberReportCreditRepository.findByMember(target)
+                    .map(MemberReportCredit::getRemainingCount)
+                    .orElse(0);
+        }
+
+        @Test
+        @DisplayName("코드를 등록하면 생성권이 즉시 지급되고 보유 쿠폰은 사용 처리된다")
+        void grantsCreditsImmediately() {
+            memberReportCreditRepository.save(MemberReportCredit.of(member, 1));
+            Coupon coupon = ticketCoupon(2);
+            couponCodeRepository.save(CouponCode.of(coupon, "SOPTTICKET", 10));
+
+            CouponResDTO.MemberCouponDTO result = couponCommandService.registerByCode("soptticket", member);
+
+            assertThat(result.discountType()).isEqualTo(DiscountType.TICKET);
+            assertThat(result.discountValue()).isEqualTo(2L);
+            assertThat(result.status()).isEqualTo(MemberCouponStatus.USED);
+            assertThat(result.isUsable()).isFalse();
+            assertThat(remainingCredits(member)).isEqualTo(3);
+            assertThat(couponRepository.findById(coupon.getId()).orElseThrow().getUsedCount()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("크레딧 행이 없는 회원도 생성권을 받는다")
+        void createsCreditRowWhenMissing() {
+            Coupon coupon = ticketCoupon(1);
+            couponCodeRepository.save(CouponCode.of(coupon, "NOROW001", 1));
+
+            couponCommandService.registerByCode("NOROW001", member);
+
+            assertThat(remainingCredits(member)).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("같은 회원이 공유 코드를 다시 등록하면 거부되고 생성권은 한 번만 지급된다")
+        void rejectsDuplicateRegistration() {
+            Coupon coupon = ticketCoupon(1);
+            couponCodeRepository.save(CouponCode.of(coupon, "SHARED01", 10));
+            couponCommandService.registerByCode("SHARED01", member);
+
+            assertThatThrownBy(() -> couponCommandService.registerByCode("SHARED01", member))
+                    .isInstanceOf(CouponException.class);
+            assertThat(remainingCredits(member)).isEqualTo(1);
         }
     }
 }
