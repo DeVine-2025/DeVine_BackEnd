@@ -13,6 +13,7 @@ import com.umc.devine.domain.coupon.repository.MemberCouponRepository;
 import com.umc.devine.domain.coupon.repository.CouponCodeRepository;
 import com.umc.devine.domain.member.entity.Member;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,7 +61,14 @@ public class CouponCommandServiceImpl implements CouponCommandService {
             // 생성권 지급 쿠폰은 등록 즉시 지급하고 사용 처리한다 (결제에 쓰이는 쿠폰이 아님).
             issued.redeemForCredits();
         }
-        MemberCoupon memberCoupon = memberCouponRepository.saveAndFlush(issued);
+        MemberCoupon memberCoupon;
+        try {
+            memberCoupon = memberCouponRepository.saveAndFlush(issued);
+        } catch (DataIntegrityViolationException e) {
+            // 같은 쿠폰의 다른 코드를 동시에 등록하면 서로 다른 코드 행을 잠가 위 사전 검사를 둘 다 통과할 수 있다.
+            // 이때 UNIQUE(coupon_id, member_id)에 걸린 쪽도 사전 검사와 같은 400으로 응답한다.
+            throw new CouponException(CouponErrorReason.ALREADY_HAS_COUPON);
+        }
         CouponResDTO.MemberCouponDTO response = CouponConverter.toMemberCouponDTO(memberCoupon);
 
         if (ticketCoupon) {
