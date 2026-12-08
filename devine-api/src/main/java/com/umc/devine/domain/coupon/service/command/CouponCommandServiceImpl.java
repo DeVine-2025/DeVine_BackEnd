@@ -48,6 +48,10 @@ public class CouponCommandServiceImpl implements CouponCommandService {
         if (memberCouponRepository.existsByMemberAndCouponCode(member, couponCode)) {
             throw new CouponException(CouponErrorReason.COUPON_CODE_ALREADY_USED_BY_MEMBER);
         }
+        // 회원당 쿠폰 1장(UNIQUE coupon_id, member_id)이라 같은 쿠폰의 다른 코드나 직접 발급분이 있으면 저장 단계에서 500이 난다.
+        if (memberCouponRepository.existsByMemberAndCoupon(member, coupon)) {
+            throw new CouponException(CouponErrorReason.ALREADY_HAS_COUPON);
+        }
 
         couponCode.incrementUsedCount();
         MemberCoupon issued = MemberCoupon.issueFromCode(member, coupon, couponCode);

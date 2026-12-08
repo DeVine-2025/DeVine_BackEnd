@@ -244,5 +244,20 @@ class CouponCommandServiceTest extends IntegrationTestSupport {
                     .isInstanceOf(CouponException.class);
             assertThat(remainingCredits(member)).isEqualTo(1);
         }
+
+        @Test
+        @DisplayName("같은 쿠폰의 다른 코드를 등록하면 400(ALREADY_HAS_COUPON)으로 거부되고 생성권은 추가 지급되지 않는다")
+        void rejectsAnotherCodeOfSameCoupon() {
+            Coupon coupon = ticketCoupon(1);
+            couponCodeRepository.save(CouponCode.of(coupon, "FIRST001", 1));
+            couponCodeRepository.save(CouponCode.of(coupon, "SECOND01", 1));
+            couponCommandService.registerByCode("FIRST001", member);
+
+            assertThatThrownBy(() -> couponCommandService.registerByCode("SECOND01", member))
+                    .isInstanceOf(CouponException.class)
+                    .satisfies(e -> assertThat(((CouponException) e).getReason())
+                            .isEqualTo(CouponErrorReason.ALREADY_HAS_COUPON));
+            assertThat(remainingCredits(member)).isEqualTo(1);
+        }
     }
 }
