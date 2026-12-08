@@ -13,6 +13,7 @@ import com.umc.devine.domain.coupon.repository.MemberCouponRepository;
 import com.umc.devine.domain.coupon.repository.CouponCodeRepository;
 import com.umc.devine.domain.member.entity.Member;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,9 @@ import java.util.List;
 @RequiredArgsConstructor
 @Transactional
 public class CouponCommandServiceImpl implements CouponCommandService {
+
+    /** member_coupon의 UNIQUE(coupon_id, member_id) 제약 이름 (V20260724120000__284_add_coupon_tables.sql). */
+    private static final String MEMBER_COUPON_UNIQUE_CONSTRAINT = "member_coupon_unique_coupon_member";
 
     private final CouponCodeRepository couponCodeRepository;
     private final MemberCouponRepository memberCouponRepository;
@@ -67,6 +71,10 @@ public class CouponCommandServiceImpl implements CouponCommandService {
         } catch (DataIntegrityViolationException e) {
             // 같은 쿠폰의 다른 코드를 동시에 등록하면 서로 다른 코드 행을 잠가 위 사전 검사를 둘 다 통과할 수 있다.
             // 이때 UNIQUE(coupon_id, member_id)에 걸린 쪽도 사전 검사와 같은 400으로 응답한다.
+            // 다른 제약(FK 등) 위반은 중복 보유가 아니므로 그대로 던진다.
+            if (!isDuplicateMemberCoupon(e)) {
+                throw e;
+            }
             throw new CouponException(CouponErrorReason.ALREADY_HAS_COUPON);
         }
         CouponResDTO.MemberCouponDTO response = CouponConverter.toMemberCouponDTO(memberCoupon);
@@ -77,5 +85,10 @@ public class CouponCommandServiceImpl implements CouponCommandService {
             couponTicketGranter.grant(coupon, List.of(member));
         }
         return response;
+    }
+
+    private boolean isDuplicateMemberCoupon(DataIntegrityViolationException e) {
+        return e.getCause() instanceof ConstraintViolationException violation
+                && MEMBER_COUPON_UNIQUE_CONSTRAINT.equalsIgnoreCase(violation.getConstraintName());
     }
 }
