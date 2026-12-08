@@ -17,6 +17,9 @@ import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.exception.MemberException;
 import com.umc.devine.domain.member.exception.code.MemberErrorReason;
 import com.umc.devine.domain.member.repository.MemberRepository;
+import com.umc.devine.domain.coupon.enums.MemberCouponStatus;
+import com.umc.devine.domain.ticket.entity.MemberReportCredit;
+import com.umc.devine.domain.ticket.repository.MemberReportCreditRepository;
 import com.umc.devine.support.IntegrationTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -50,11 +53,15 @@ class AdminCouponCommandServiceTest extends IntegrationTestSupport {
     @Autowired
     private MemberRepository memberRepository;
 
+    @Autowired
+    private MemberReportCreditRepository memberReportCreditRepository;
+
     @AfterEach
     void tearDown() {
         memberCouponRepository.deleteAll();
         couponCodeRepository.deleteAll();
         couponRepository.deleteAll();
+        memberReportCreditRepository.deleteAll();
         memberRepository.deleteAll();
     }
 
@@ -414,6 +421,55 @@ class AdminCouponCommandServiceTest extends IntegrationTestSupport {
                     .isInstanceOf(CouponAdminException.class)
                     .satisfies(e -> assertThat(((CouponAdminException) e).getReason())
                             .isEqualTo(CouponAdminErrorReason.INVALID_ISSUE_REQUEST));
+        }
+    }
+
+    @Nested
+    @DisplayName("생성권 지급(TICKET) 쿠폰")
+    class TicketCoupon {
+
+        @Test
+        @DisplayName("생성권 개수가 1~100 범위를 벗어나면 생성할 수 없다")
+        void rejectsInvalidCount() {
+            assertThatThrownBy(() -> adminCouponCommandService.createCoupon(createReq(DiscountType.TICKET, 101, null)))
+                    .isInstanceOf(CouponException.class)
+                    .satisfies(e -> assertThat(((CouponException) e).getReason())
+                            .isEqualTo(CouponErrorReason.TICKET_COUNT_INVALID));
+        }
+
+        @Test
+        @DisplayName("적용 대상 상품을 지정하면 생성할 수 없다")
+        void rejectsApplicableProduct() {
+            AdminCouponReqDTO.CreateCouponReq request = new AdminCouponReqDTO.CreateCouponReq(
+                    "생성권", DiscountType.TICKET, 1L, 1L,
+                    LocalDateTime.now().minusDays(1), LocalDateTime.now().plusDays(7), null, null);
+
+            assertThatThrownBy(() -> adminCouponCommandService.createCoupon(request))
+                    .isInstanceOf(CouponException.class)
+                    .satisfies(e -> assertThat(((CouponException) e).getReason())
+                            .isEqualTo(CouponErrorReason.TICKET_COUPON_PRODUCT_NOT_ALLOWED));
+        }
+
+        @Test
+        @DisplayName("특정 회원에게 발급하면 생성권이 즉시 지급되고 사용 처리된다")
+        void grantsOnDirectIssue() {
+            Member m1 = saveMember("ticket-m1");
+            Member m2 = saveMember("ticket-m2");
+            memberReportCreditRepository.save(MemberReportCredit.of(m1, 1));
+            Coupon coupon = saveCoupon(DiscountType.TICKET, 3, null);
+
+            AdminCouponResDTO.IssueResultDTO result = adminCouponCommandService.issueCoupon(coupon.getId(),
+                    new AdminCouponReqDTO.IssueCouponReq(AdminCouponReqDTO.IssueType.SPECIFIC,
+                            List.of(m1.getNickname(), m2.getNickname()), null, null, null, null));
+
+            assertThat(result.issuedCount()).isEqualTo(2);
+            assertThat(memberReportCreditRepository.findByMember(m1).map(MemberReportCredit::getRemainingCount)).contains(4);
+            assertThat(memberReportCreditRepository.findByMember(m2).map(MemberReportCredit::getRemainingCount)).contains(3);
+            assertThat(memberCouponRepository.findAll())
+                    .allSatisfy(mc -> assertThat(mc.getStatus()).isEqualTo(MemberCouponStatus.USED));
+            Coupon reloaded = couponRepository.findById(coupon.getId()).orElseThrow();
+            assertThat(reloaded.getIssuedCount()).isEqualTo(2);
+            assertThat(reloaded.getUsedCount()).isEqualTo(2);
         }
     }
 }

@@ -24,15 +24,15 @@ public class AdminCouponReqDTO {
             String name,
 
             @NotNull(message = "할인 방식은 필수입니다.")
-            @Schema(description = "할인 방식 (FIXED_RATE / FIXED_AMOUNT)")
+            @Schema(description = "쿠폰 종류 (FIXED_RATE 정률 할인 / FIXED_AMOUNT 정액 할인 / TICKET 생성권 지급, 발급 또는 코드 등록 즉시 생성권 지급)")
             DiscountType discountType,
 
             @NotNull(message = "할인 값은 필수입니다.")
             @Positive(message = "할인 값은 양수여야 합니다.")
-            @Schema(description = "정률(1~100) 또는 정액(원)", example = "20")
+            @Schema(description = "정률(1~100), 정액(원) 또는 TICKET이면 지급할 생성권 개수(1~100)", example = "20")
             Long discountValue,
 
-            @Schema(description = "적용 대상 상품 ID (null이면 전체 상품에 적용)", example = "1")
+            @Schema(description = "적용 대상 상품 ID (null이면 전체 상품에 적용, TICKET 쿠폰은 지정 불가)", example = "1")
             Long applicableTicketProductId,
 
             @NotNull(message = "유효기간 시작일은 필수입니다.")
