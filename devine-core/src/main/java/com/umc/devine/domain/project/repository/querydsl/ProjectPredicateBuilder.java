@@ -24,18 +24,19 @@ public class ProjectPredicateBuilder {
             List<CategoryGenre> categories,
             List<DurationRange> durationRanges,
             List<ProjectPart> positions,
-            List<TechName> techstackNames
+            List<TechName> techstackNames,
+            List<ProjectStatus> statuses
     ) {
         QProject project = QProject.project;
         QProjectRequirementTechstack techstack = QProjectRequirementTechstack.projectRequirementTechstack;
 
         BooleanBuilder builder = new BooleanBuilder();
 
-        // 모집 중인 프로젝트만
-        builder.and(project.status.eq(ProjectStatus.RECRUITING));
+        // 목록 노출 상태(모집 중·진행 중·완료)만. statuses가 비어 있으면 세 상태 전부
+        builder.and(statusCondition(project, statuses));
 
-        // 모집마감일이 지나지 않은 프로젝트만
-        builder.and(project.recruitmentDeadline.goe(DateExpression.currentDate(LocalDate.class)));
+        // 관리자가 비노출 처리한 프로젝트 제외
+        builder.and(project.hidden.isFalse());
 
         // 프로젝트 분야 필터 (비어있으면 전체 조회)
         if (projectFields != null && !projectFields.isEmpty()) {
@@ -68,6 +69,31 @@ public class ProjectPredicateBuilder {
         }
 
         return builder;
+    }
+
+    private static Predicate statusCondition(QProject project, List<ProjectStatus> statuses) {
+        List<ProjectStatus> requested = (statuses == null || statuses.isEmpty())
+                ? ProjectStatus.LISTABLE
+                : statuses.stream().filter(ProjectStatus.LISTABLE::contains).distinct().toList();
+
+        BooleanBuilder condition = new BooleanBuilder();
+
+        // 모집 중은 마감일이 지나지 않은 것만 (자동 마감 처리 전이라도 목록에서 빠지도록)
+        if (requested.contains(ProjectStatus.RECRUITING)) {
+            condition.or(project.status.eq(ProjectStatus.RECRUITING)
+                    .and(project.recruitmentDeadline.goe(DateExpression.currentDate(LocalDate.class))));
+        }
+
+        // 진행 중·완료는 모집 마감일과 무관하게 노출
+        List<ProjectStatus> others = requested.stream()
+                .filter(status -> status != ProjectStatus.RECRUITING)
+                .toList();
+        if (!others.isEmpty()) {
+            condition.or(project.status.in(others));
+        }
+
+        // 노출 가능한 상태가 하나도 없으면 결과 없음
+        return condition.hasValue() ? condition : project.id.isNull();
     }
 
 }

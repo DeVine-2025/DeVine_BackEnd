@@ -29,6 +29,24 @@ clerk:
   secret-key: "test-secret-key-for-integration-tests"
   issuer-uri: "https://test-issuer.local"
 
+# 외부 연동 헬스체크
+# 스케줄러를 끄지 않으면 CI가 실제 외부 API(Clerk, GitHub, OpenAI 등)를 호출하게 된다.
+integration:
+  health:
+    enabled: false
+    connect-timeout: 500
+    read-timeout: 500
+
+# 아웃박스 스케줄러를 끄지 않으면 테스트 중 실제 Clerk, GitHub, S3를 호출할 수 있다. 테스트는 OutboxTaskProcessor를 직접 부른다.
+outbox:
+  scheduler:
+    enabled: false
+
+# 보관 만료 파기 배치는 테스트가 WithdrawalRetentionPurgeService를 직접 부른다
+withdrawal:
+  retention-purge:
+    enabled: false
+
 # Thread Pool Configuration
 executor:
   async:

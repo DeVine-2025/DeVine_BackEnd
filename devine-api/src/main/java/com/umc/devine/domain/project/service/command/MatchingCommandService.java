@@ -7,7 +7,7 @@ import com.umc.devine.domain.project.enums.mapping.MatchingDecision;
 
 public interface MatchingCommandService {
 
-    MatchingResDTO.ProposeResDTO applyToProject(Member member, Long projectId, ProjectPart part);
+    MatchingResDTO.ProposeResDTO applyToProject(Member member, Long projectId, ProjectPart part, String content);
 
     MatchingResDTO.ProposeResDTO cancelApplication(Member member, Long projectId);
 
@@ -16,6 +16,8 @@ public interface MatchingCommandService {
     MatchingResDTO.ProposeResDTO respondToApplication(Member pm, Long matchingId, MatchingDecision decision);
 
     MatchingResDTO.ProposeResDTO respondToProposal(Member developer, Long matchingId, MatchingDecision decision);
+
+    MatchingResDTO.ProposeResDTO cancelProposal(Member pm, Long matchingId);
 
     MatchingResDTO.ProposeResDTO updateApplicationPart(Member member, Long projectId, ProjectPart part);
 }

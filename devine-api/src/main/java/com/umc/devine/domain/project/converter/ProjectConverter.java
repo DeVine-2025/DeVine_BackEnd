@@ -34,6 +34,7 @@ public class ProjectConverter {
                 .location(request.location())
                 .recruitmentDeadline(request.recruitmentDeadline())
                 .name(request.title())
+                .summary(request.summary())
                 .content(request.content())
                 .status(ProjectStatus.RECRUITING)
                 .images(new ArrayList<>())
@@ -81,6 +82,7 @@ public class ProjectConverter {
                 .recruitmentDeadline(project.getRecruitmentDeadline())
                 .daysUntilDeadline(calculateDaysUntilDeadline(project.getRecruitmentDeadline()))
                 .title(project.getTitle())
+                .summary(project.getSummary())
                 .content(project.getContent())
                 .status(project.getStatus())
                 .creatorId(project.getMember().getId())
@@ -109,6 +111,7 @@ public class ProjectConverter {
                 .recruitmentDeadline(project.getRecruitmentDeadline())
                 .daysUntilDeadline(calculateDaysUntilDeadline(project.getRecruitmentDeadline()))
                 .title(project.getTitle())
+                .summary(project.getSummary())
                 .content(project.getContent())
                 .status(project.getStatus())
                 .creatorId(project.getMember().getId())
@@ -117,6 +120,7 @@ public class ProjectConverter {
                 .creatorClerkId(project.getMember().getClerkId())
                 .recruitments(toRecruitmentInfoList(project.getRequirements(), techstackMap))
                 .images(toImageInfoList(project.getImages()))
+                .visible(!project.isHidden())
                 .build();
     }
 
@@ -130,6 +134,7 @@ public class ProjectConverter {
         return ProjectResDTO.ProjectSummary.builder()
                 .projectId(project.getId())
                 .title(project.getTitle())
+                .summary(project.getSummary())
                 .projectField(project.getProjectField())
                 .projectFieldName(project.getProjectField().getDisplayName())
                 .category(project.getCategory().getGenre())
@@ -162,6 +167,7 @@ public class ProjectConverter {
         return ProjectResDTO.RecommendedProjectSummary.builder()
                 .projectId(project.getId())
                 .title(project.getTitle())
+                .summary(project.getSummary())
                 .projectField(project.getProjectField())
                 .projectFieldName(project.getProjectField().getDisplayName())
                 .category(project.getCategory().getGenre())
@@ -291,6 +297,7 @@ public class ProjectConverter {
                 .myPartName(myPart != null ? myPart.getDisplayName() : null)
                 .projectStatus(project.getStatus())
                 .projectStatusName(project.getStatus().getDisplayName())
+                .visible(!project.isHidden())
                 .build();
     }
 }

@@ -34,7 +34,7 @@ public class MatchingController implements MatchingControllerDocs {
             @PathVariable Long projectId,
             @Valid @RequestBody MatchingReqDTO.ApplyReqDTO dto
     ) {
-        MatchingResDTO.ProposeResDTO result = matchingCommandService.applyToProject(member, projectId, dto.part());
+        MatchingResDTO.ProposeResDTO result = matchingCommandService.applyToProject(member, projectId, dto.part(), dto.content());
         return ApiResponse.onSuccess(MatchingSuccessCode.APPLY_SUCCESS, result);
     }
 
@@ -43,7 +43,7 @@ public class MatchingController implements MatchingControllerDocs {
     public ApiResponse<MatchingResDTO.ProposeResDTO> updateApplication(
             @CurrentMember Member member,
             @PathVariable Long projectId,
-            @Valid @RequestBody MatchingReqDTO.ApplyReqDTO dto
+            @Valid @RequestBody MatchingReqDTO.UpdateApplicationPartReqDTO dto
     ) {
         MatchingResDTO.ProposeResDTO result = matchingCommandService.updateApplicationPart(member, projectId, dto.part());
         return ApiResponse.onSuccess(MatchingSuccessCode.UPDATE_APPLICATION_SUCCESS, result);
@@ -96,6 +96,16 @@ public class MatchingController implements MatchingControllerDocs {
                 ? MatchingSuccessCode.PROPOSAL_ACCEPTED
                 : MatchingSuccessCode.PROPOSAL_REJECTED;
         return ApiResponse.onSuccess(successCode, result);
+    }
+
+    @Override
+    @PatchMapping("/proposals/{matchingId}/cancel")
+    public ApiResponse<MatchingResDTO.ProposeResDTO> cancelProposal(
+            @CurrentMember Member member,
+            @PathVariable Long matchingId
+    ) {
+        MatchingResDTO.ProposeResDTO result = matchingCommandService.cancelProposal(member, matchingId);
+        return ApiResponse.onSuccess(MatchingSuccessCode.PROPOSAL_CANCELLED, result);
     }
 
     @Override

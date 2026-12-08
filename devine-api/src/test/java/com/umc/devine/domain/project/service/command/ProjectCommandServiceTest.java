@@ -95,6 +95,10 @@ class ProjectCommandServiceTest extends IntegrationTestSupport {
     }
 
     private ProjectReqDTO.CreateProjectReq createValidRequest(List<Long> imageIds) {
+        return createValidRequest(imageIds, null);
+    }
+
+    private ProjectReqDTO.CreateProjectReq createValidRequest(List<Long> imageIds, String summary) {
         return ProjectReqDTO.CreateProjectReq.builder()
                 .projectField(ProjectField.WEB)
                 .category(CategoryGenre.ECOMMERCE)
@@ -110,6 +114,7 @@ class ProjectCommandServiceTest extends IntegrationTestSupport {
                                 .build()
                 ))
                 .title("테스트 프로젝트")
+                .summary(summary)
                 .content("테스트 프로젝트 내용입니다.")
                 .imageIds(imageIds)
                 .build();
@@ -259,6 +264,119 @@ class ProjectCommandServiceTest extends IntegrationTestSupport {
     }
 
     @Nested
+    @DisplayName("프로젝트 한 줄 소개 저장")
+    class ProjectSummaryTest {
+
+        private ProjectReqDTO.UpdateProjectReq updateRequest(String summary) {
+            return ProjectReqDTO.UpdateProjectReq.builder()
+                    .projectField(ProjectField.WEB)
+                    .category(CategoryGenre.ECOMMERCE)
+                    .mode(ProjectMode.ONLINE)
+                    .durationRange(DurationRange.ONE_TO_THREE)
+                    .location("온라인")
+                    .recruitmentDeadline(LocalDate.now().plusDays(30))
+                    .recruitments(List.of(
+                            ProjectReqDTO.RecruitmentDTO.builder()
+                                    .position(ProjectPart.BACKEND)
+                                    .count(2)
+                                    .techStacks(List.of(TechName.JAVA))
+                                    .build()
+                    ))
+                    .title("수정된 프로젝트")
+                    .summary(summary)
+                    .content("수정된 내용")
+                    .build();
+        }
+
+        private Long createProjectWithSummary(String summary) {
+            return projectCommandService.createProject(pmMember, createValidRequest(null, summary)).projectId();
+        }
+
+        private String storedSummary(Long projectId) {
+            return projectRepository.findById(projectId).orElseThrow().getSummary();
+        }
+
+        @Test
+        @DisplayName("등록 시 한 줄 소개를 저장하고 응답에 돌려준다")
+        void createProject_savesSummary() {
+            // when
+            ProjectResDTO.CreateProjectRes result = projectCommandService.createProject(
+                    pmMember, createValidRequest(null, "  딱 맞는 개발자를 찾아주는 매칭 서비스  "));
+
+            // then
+            assertThat(result.summary()).isEqualTo("딱 맞는 개발자를 찾아주는 매칭 서비스");
+            assertThat(storedSummary(result.projectId())).isEqualTo("딱 맞는 개발자를 찾아주는 매칭 서비스");
+        }
+
+        @Test
+        @DisplayName("등록 시 한 줄 소개의 앞뒤 공백을 제거한다")
+        void createProject_stripsSummary() {
+            // when
+            Long projectId = createProjectWithSummary("  \t한 줄 소개 \n");
+
+            // then
+            assertThat(storedSummary(projectId)).isEqualTo("한 줄 소개");
+        }
+
+        @Test
+        @DisplayName("등록 시 한 줄 소개가 없거나 공백뿐이면 null로 저장한다")
+        void createProject_blankSummaryIsNull() {
+            // when
+            Long omitted = createProjectWithSummary(null);
+            Long empty = createProjectWithSummary("");
+            Long blank = createProjectWithSummary("   ");
+
+            // then
+            assertThat(storedSummary(omitted)).isNull();
+            assertThat(storedSummary(empty)).isNull();
+            assertThat(storedSummary(blank)).isNull();
+        }
+
+        @Test
+        @DisplayName("수정 시 한 줄 소개를 저장하고 응답에 돌려준다")
+        void updateProject_savesSummary() {
+            // given
+            Long projectId = createProjectWithSummary(null);
+
+            // when
+            ProjectResDTO.UpdateProjectRes result =
+                    projectCommandService.updateProject(pmMember, projectId, updateRequest("  새 한 줄 소개  "));
+
+            // then
+            assertThat(result.summary()).isEqualTo("새 한 줄 소개");
+            assertThat(storedSummary(projectId)).isEqualTo("새 한 줄 소개");
+        }
+
+        @Test
+        @DisplayName("수정 시 한 줄 소개가 null이면 기존 값을 삭제한다")
+        void updateProject_nullSummaryDeletes() {
+            // given
+            Long projectId = createProjectWithSummary("기존 한 줄 소개");
+
+            // when
+            ProjectResDTO.UpdateProjectRes result =
+                    projectCommandService.updateProject(pmMember, projectId, updateRequest(null));
+
+            // then
+            assertThat(result.summary()).isNull();
+            assertThat(storedSummary(projectId)).isNull();
+        }
+
+        @Test
+        @DisplayName("수정 시 한 줄 소개가 공백뿐이면 기존 값을 삭제한다")
+        void updateProject_blankSummaryDeletes() {
+            // given
+            Long projectId = createProjectWithSummary("기존 한 줄 소개");
+
+            // when
+            projectCommandService.updateProject(pmMember, projectId, updateRequest("   "));
+
+            // then
+            assertThat(storedSummary(projectId)).isNull();
+        }
+    }
+
+    @Nested
     @DisplayName("프로젝트 수정")
     class UpdateProjectTest {
 
@@ -384,13 +502,13 @@ class ProjectCommandServiceTest extends IntegrationTestSupport {
     class DeleteProjectTest {
 
         @Test
-        @DisplayName("프로젝트 삭제(소프트 삭제)에 성공한다")
+        @DisplayName("매칭 이력이 없는 마감 프로젝트는 행까지 삭제된다")
         void deleteProject_success() {
             // given
             Project project = projectRepository.save(Project.builder()
                     .name("삭제할 프로젝트")
                     .content("삭제할 내용")
-                    .status(ProjectStatus.RECRUITING)
+                    .status(ProjectStatus.CLOSED)
                     .projectField(ProjectField.WEB)
                     .mode(ProjectMode.ONLINE)
                     .durationRange(DurationRange.ONE_TO_THREE)
@@ -404,8 +522,8 @@ class ProjectCommandServiceTest extends IntegrationTestSupport {
             projectCommandService.deleteProject(pmMember, project.getId());
 
             // then
-            Project deleted = projectRepository.findById(project.getId()).orElseThrow();
-            assertThat(deleted.getStatus()).isEqualTo(ProjectStatus.DELETED);
+            projectRepository.flush();
+            assertThat(projectRepository.findById(project.getId())).isEmpty();
         }
 
         @Test

@@ -47,13 +47,16 @@ public class MatchingResDTO {
             @Schema(description = "개발자 닉네임", example = "devkim")
             String developerNickname,
 
-            @Schema(description = "개발자 프로필 이미지 URL")
+            @Schema(description = "개발자 프로필 이미지 URL. 탈퇴한 회원이면 null")
             String developerImageUrl,
 
-            @Schema(description = "지원/제안 파트", example = "BACKEND")
+            @Schema(description = "탈퇴한 회원이면 true. 닉네임은 '탈퇴한 회원'으로 내려가고 프로필 링크를 막는다", example = "false")
+            boolean developerWithdrawn,
+
+            @Schema(description = "지원/제안 파트. 개발자 프로필이 비공개여도 내려가고, 차단 관계면 null", example = "BACKEND")
             ProjectPart part,
 
-            @Schema(description = "지원/제안 파트 이름", example = "백엔드")
+            @Schema(description = "지원/제안 파트 이름. 개발자 프로필이 비공개여도 내려가고, 차단 관계면 null", example = "백엔드")
             String partName,
 
             @Schema(description = "개발자 관심 도메인")
@@ -65,6 +68,11 @@ public class MatchingResDTO {
             @Schema(description = "개발자 한줄소개")
             String body,
 
+            @Schema(description = "이 지원/제안 건의 메시지 원문. 개발자 프로필이 비공개여도 내려간다. "
+                    + "메시지 필수화 이전 내역, 보관 기간이 지나 파기된 건, 차단 관계인 건은 null",
+                    example = "결제 도메인 경험을 살려 백엔드로 참여하고 싶습니다.")
+            String matchingMessage,
+
             @Schema(description = "매칭 타입", example = "APPLY")
             MatchingType matchingType,
 
@@ -72,7 +80,11 @@ public class MatchingResDTO {
             MatchingDecision decision,
 
             @Schema(description = "생성 일시")
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+
+            @Schema(description = "개발자 프로필 상세를 볼 수 있는지. 프로필 비공개이거나 차단 관계면 false. "
+                    + "false여도 프로필 비공개만 해당하면 part, partName, matchingMessage는 내려간다")
+            boolean canViewDetail
     ) {}
 
     // 개발자용: 제안받은/지원한 프로젝트 정보
@@ -117,11 +129,21 @@ public class MatchingResDTO {
             @Schema(description = "진행 방식 이름", example = "온라인")
             String modeName,
 
-            @Schema(description = "모집 파트별 인원 및 기술 스택 정보")
+            @Schema(description = "모집 파트별 인원 및 기술 스택 정보 (프로젝트 전체 모집 분야)")
             List<PositionInfo> positions,
 
-            @Schema(description = "제안 내용 (제안받은 경우에만)")
+            @Schema(description = "이 지원/제안 건에서 선택한 파트. canViewDetail이 false면 null", example = "BACKEND")
+            ProjectPart part,
+
+            @Schema(description = "이 지원/제안 건에서 선택한 파트 이름. canViewDetail이 false면 null", example = "백엔드")
+            String partName,
+
+            @Schema(description = "지원/제안 메시지. matchingMessage와 같은 값이며 기존 클라이언트 호환을 위해 유지")
             String content,
+
+            @Schema(description = "이 지원/제안 건의 메시지 원문. 메시지 필수화 이전 내역, 보관 기간이 지나 파기된 건, canViewDetail이 false인 건은 null",
+                    example = "저희 프로젝트에 백엔드 개발자로 함께하시면 좋겠습니다.")
+            String matchingMessage,
 
             @Schema(description = "매칭 타입", example = "PROPOSE")
             MatchingType matchingType,
@@ -129,8 +151,12 @@ public class MatchingResDTO {
             @Schema(description = "수락/거절 상태", example = "PENDING")
             MatchingDecision decision,
 
+            @Schema(description = "삭제된 프로젝트 여부. true면 이름만 남아 있고 상세로 이동할 수 없음", example = "false")
+            boolean projectDeleted,
+
             @Schema(description = "생성 일시")
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+            boolean canViewDetail
     ) {}
 
     @Builder

@@ -12,6 +12,7 @@ import lombok.*;
 import org.hibernate.annotations.BatchSize;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,6 +31,10 @@ public class Project extends BaseEntity {
 
     @Column(name = "project_name", nullable = false, length = 255)
     private String name;
+
+    // 한 줄 소개. 없으면 null. 최대 길이(100자)는 요청 검증에서 제한한다
+    @Column(name = "summary", length = 255)
+    private String summary;
 
     @Column(name = "project_content", nullable = false, columnDefinition = "TEXT")
     private String content;
@@ -83,6 +88,41 @@ public class Project extends BaseEntity {
     @Column(name = "last_view_reset_date")
     private LocalDate lastViewResetDate;
 
+    // 세 출처의 OR 계산값이다. recomputeHidden()으로만 갱신한다.
+    @Column(name = "is_hidden", nullable = false)
+    @Builder.Default
+    private boolean hidden = false;
+
+    @Column(name = "hidden_by_owner", nullable = false)
+    @Builder.Default
+    private boolean hiddenByOwner = false;
+
+    @Column(name = "hidden_by_admin", nullable = false)
+    @Builder.Default
+    private boolean hiddenByAdmin = false;
+
+    @Column(name = "report_blinded", nullable = false)
+    @Builder.Default
+    private boolean reportBlinded = false;
+
+    // 노출 상태를 마지막으로 변경한 처리자
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "visibility_changed_by")
+    private Member visibilityChangedBy;
+
+    // 노출 상태를 마지막으로 변경한 시각
+    @Column(name = "visibility_changed_at")
+    private LocalDateTime visibilityChangedAt;
+
+    // 마감 처리자. 비어 있으면 자동 마감(배치·마감 확인 훅)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "closed_by")
+    private Member closedBy;
+
+    // 마감 처리 시각
+    @Column(name = "closed_at")
+    private LocalDateTime closedAt;
+
     @Builder.Default
     @BatchSize(size = 100)
     @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
@@ -111,13 +151,44 @@ public class Project extends BaseEntity {
         this.recruitmentDeadline = recruitmentDeadline;
     }
 
-    public void updateContent(String title, String content) {
+    public void updateContent(String title, String summary, String content) {
         this.name = title;
+        this.summary = summary;
         this.content = content;
     }
 
     public void delete() {
         this.status = ProjectStatus.DELETED;
+    }
+
+    public boolean changeVisibilityByOwner(boolean hide, Member processor, LocalDateTime changedAt) {
+        this.hiddenByOwner = hide;
+        return applyVisibilityChange(processor, changedAt);
+    }
+
+    public boolean changeVisibilityByAdmin(boolean visible, Member processor, LocalDateTime changedAt) {
+        this.hiddenByAdmin = !visible;
+        return applyVisibilityChange(processor, changedAt);
+    }
+
+    public boolean changeReportBlind(boolean blinded, LocalDateTime changedAt) {
+        if (this.reportBlinded == blinded) {
+            return false;
+        }
+        this.reportBlinded = blinded;
+        return applyVisibilityChange(this.visibilityChangedBy, changedAt);
+    }
+
+    private boolean applyVisibilityChange(Member processor, LocalDateTime changedAt) {
+        boolean before = this.hidden;
+        recomputeHidden();
+        this.visibilityChangedBy = processor;
+        this.visibilityChangedAt = changedAt;
+        return before != this.hidden;
+    }
+
+    private void recomputeHidden() {
+        this.hidden = this.hiddenByOwner || this.hiddenByAdmin || this.reportBlinded;
     }
 
     public void updateStatus(ProjectStatus status) {
@@ -144,6 +215,8 @@ public class Project extends BaseEntity {
 
     public void startRecruiting() {
         this.status = ProjectStatus.RECRUITING;
+        this.closedBy = null;
+        this.closedAt = null;
     }
 
     public void startProgress() {
@@ -154,7 +227,40 @@ public class Project extends BaseEntity {
         this.status = ProjectStatus.COMPLETED;
     }
 
+    /** @param processor 수동 마감한 회원. 자동 마감이면 null */
+    public void close(Member processor, LocalDateTime closedAt) {
+        this.status = ProjectStatus.CLOSED;
+        this.closedBy = processor;
+        this.closedAt = closedAt;
+    }
+
+    public void markDeadlinePassed() {
+        this.status = ProjectStatus.DEADLINE_PASSED;
+    }
+
+    /**
+     * 매칭 이력 때문에 행을 남겨야 하는 삭제: 이름만 남기고 내용을 비운다.
+     * 이미지·모집 정보 등 연관 행은 호출하는 쪽에서 지운다.
+     */
+    public void eraseForDeletion() {
+        this.summary = null;
+        this.content = "";
+        this.location = "";
+        this.status = ProjectStatus.DELETED;
+        this.hiddenByOwner = true;
+        recomputeHidden();
+    }
+
     // ==================== 도메인 검증 메서드 ====================
+
+    /** 모집 단계(모집 중·마감일 지남)인지. 이 단계를 벗어나려면 대기 건을 모두 처리해야 한다. */
+    public boolean isInRecruitingPhase() {
+        return this.status == ProjectStatus.RECRUITING || this.status == ProjectStatus.DEADLINE_PASSED;
+    }
+
+    public boolean isHiddenByModeration() {
+        return this.hiddenByAdmin || this.reportBlinded;
+    }
 
     public boolean isRecruiting() {
         return this.status == ProjectStatus.RECRUITING;
