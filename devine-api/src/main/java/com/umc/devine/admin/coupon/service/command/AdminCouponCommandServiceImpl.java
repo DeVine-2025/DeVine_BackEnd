@@ -11,6 +11,7 @@ import com.umc.devine.domain.coupon.entity.MemberCoupon;
 import com.umc.devine.domain.coupon.enums.DiscountType;
 import com.umc.devine.domain.coupon.exception.CouponException;
 import com.umc.devine.domain.coupon.exception.code.CouponErrorReason;
+import com.umc.devine.domain.coupon.helper.CouponTicketGranter;
 import com.umc.devine.domain.coupon.repository.CouponCodeRepository;
 import com.umc.devine.domain.coupon.repository.CouponRepository;
 import com.umc.devine.domain.coupon.repository.MemberCouponRepository;
@@ -39,6 +40,7 @@ public class AdminCouponCommandServiceImpl implements AdminCouponCommandService 
 
     private static final int CODE_GENERATION_MAX_RETRY = 5;
     private static final String CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    private static final int TICKET_COUNT_MAX = 100;
     private static final int CODE_LENGTH_MIN = 4;
     private static final int CODE_LENGTH_MAX = 20;
     private static final int CODE_COUNT_MAX = 1000;
@@ -49,6 +51,7 @@ public class AdminCouponCommandServiceImpl implements AdminCouponCommandService 
     private final MemberCouponRepository memberCouponRepository;
     private final MemberRepository memberRepository;
     private final com.umc.devine.domain.ticket.repository.TicketProductRepository ticketProductRepository;
+    private final CouponTicketGranter couponTicketGranter;
     private final SecureRandom random = new SecureRandom();
 
     @Override
@@ -59,6 +62,14 @@ public class AdminCouponCommandServiceImpl implements AdminCouponCommandService 
         if (request.discountType() == DiscountType.FIXED_RATE
                 && (request.discountValue() < 1 || request.discountValue() > 100)) {
             throw new CouponException(CouponErrorReason.DISCOUNT_VALUE_INVALID);
+        }
+        if (request.discountType() == DiscountType.TICKET) {
+            if (request.discountValue() < 1 || request.discountValue() > TICKET_COUNT_MAX) {
+                throw new CouponException(CouponErrorReason.TICKET_COUNT_INVALID);
+            }
+            if (request.applicableTicketProductId() != null) {
+                throw new CouponException(CouponErrorReason.TICKET_COUPON_PRODUCT_NOT_ALLOWED);
+            }
         }
 
         TicketProduct applicableTicketProduct = null;
@@ -161,13 +172,23 @@ public class AdminCouponCommandServiceImpl implements AdminCouponCommandService 
         }
         reserveIssueCount(coupon, targets.size());
 
+        boolean ticketCoupon = !coupon.getDiscountType().isDiscount();
         List<MemberCoupon> memberCoupons = targets.stream()
-                .map(member -> MemberCoupon.issueTo(member, coupon))
+                .map(member -> {
+                    MemberCoupon memberCoupon = MemberCoupon.issueTo(member, coupon);
+                    // 생성권 지급 쿠폰은 발급 즉시 지급하고 사용 처리한다.
+                    if (ticketCoupon) memberCoupon.redeemForCredits();
+                    return memberCoupon;
+                })
                 .toList();
         try {
             memberCouponRepository.saveAllAndFlush(memberCoupons);
         } catch (DataIntegrityViolationException e) {
             throw new CouponAdminException(CouponAdminErrorReason.CONCURRENT_ISSUE_CONFLICT);
+        }
+        if (ticketCoupon) {
+            couponRepository.incrementUsedCountByIdBy(coupon.getId(), targets.size());
+            couponTicketGranter.grant(coupon, targets);
         }
 
         return new AdminCouponResDTO.IssueResultDTO(targets.size(), null);
