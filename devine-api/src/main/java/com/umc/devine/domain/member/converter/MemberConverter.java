@@ -40,7 +40,7 @@ public class MemberConverter {
     public static Member toMember(MemberReqDTO.SignupDTO dto, ClerkPrincipal principal) {
         return Member.builder()
                 .clerkId(principal.getClerkId())
-                .name(principal.getFullName())
+                .name(Member.truncateName(principal.getFullName()))
                 .nickname(dto.nickname())
                 .image(dto.imageUrl())
                 .body(dto.body())
