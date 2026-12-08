@@ -25,6 +25,11 @@ public interface CouponRepository extends JpaRepository<Coupon, Long> {
     @Query("UPDATE Coupon c SET c.usedCount = c.usedCount + 1 WHERE c.id = :couponId")
     int incrementUsedCountById(@Param("couponId") Long couponId);
 
+    /** 생성권 지급 쿠폰처럼 발급과 동시에 여러 장이 사용 처리될 때 쓴다. */
+    @Modifying
+    @Query("UPDATE Coupon c SET c.usedCount = c.usedCount + :count WHERE c.id = :couponId")
+    int incrementUsedCountByIdBy(@Param("couponId") Long couponId, @Param("count") int count);
+
     /** 전체 쿠폰의 발급/사용 수 총합. 대시보드의 전체 쿠폰 사용률 계산에 쓰인다. */
     @Query("SELECT COALESCE(SUM(c.issuedCount), 0) AS issuedCount, COALESCE(SUM(c.usedCount), 0) AS usedCount FROM Coupon c")
     UsageSum sumIssuedAndUsedCount();
