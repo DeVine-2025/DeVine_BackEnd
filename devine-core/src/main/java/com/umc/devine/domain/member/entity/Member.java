@@ -21,6 +21,17 @@ import java.util.List;
 @Table(name = "member")
 public class Member extends BaseEntity {
 
+    /** 가입 시 Clerk 토큰의 name 클레임이 들어오므로 외부 값 기준으로 넉넉하게 둔다. */
+    public static final int NAME_MAX_LENGTH = 100;
+
+    /** 외부(Clerk) 이름은 길이를 보장할 수 없어 저장 가능한 길이로 자른다. DB와 같이 문자(코드 포인트) 기준으로 센다. */
+    public static String truncateName(String name) {
+        if (name == null || name.codePointCount(0, name.length()) <= NAME_MAX_LENGTH) {
+            return name;
+        }
+        return name.substring(0, name.offsetByCodePoints(0, NAME_MAX_LENGTH));
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "member_id")
@@ -29,7 +40,7 @@ public class Member extends BaseEntity {
     @Column(name = "clerk_id", unique = true, length = 255)
     private String clerkId;
 
-    @Column(nullable = true, length = 10)
+    @Column(nullable = true, length = Member.NAME_MAX_LENGTH)
     private String name;
 
     @Column(nullable = false, unique = true, length = 20)

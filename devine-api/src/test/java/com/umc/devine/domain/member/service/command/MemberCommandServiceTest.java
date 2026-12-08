@@ -141,6 +141,40 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
         }
 
         @Test
+        @DisplayName("Clerk 이름이 10자를 넘어도 회원가입되고 이름이 그대로 저장된다")
+        void signup_longName() {
+            String longName = "Seungmin Noh Long Display Name";
+            ClerkPrincipal principal = new ClerkPrincipal("clerk_long_name", "long@example.com", longName, null);
+
+            memberCommandService.signup(principal, signupDto("longname"));
+
+            assertThat(memberRepository.findByNickname("longname").orElseThrow().getName()).isEqualTo(longName);
+        }
+
+        @Test
+        @DisplayName("Clerk 이름이 최대 길이를 넘으면 최대 길이로 잘라 저장한다")
+        void signup_nameOverMaxLength() {
+            String tooLong = "가".repeat(Member.NAME_MAX_LENGTH + 20);
+            ClerkPrincipal principal = new ClerkPrincipal("clerk_too_long_name", "toolong@example.com", tooLong, null);
+
+            memberCommandService.signup(principal, signupDto("toolongname"));
+
+            assertThat(memberRepository.findByNickname("toolongname").orElseThrow().getName())
+                    .isEqualTo("가".repeat(Member.NAME_MAX_LENGTH));
+        }
+
+        private MemberReqDTO.SignupDTO signupDto(String nickname) {
+            return MemberReqDTO.SignupDTO.builder()
+                    .agreements(allRequiredTerms.stream()
+                            .map(t -> MemberReqDTO.AgreementDTO.builder().termsId(t.getId()).agreed(true).build())
+                            .toList())
+                    .nickname(nickname)
+                    .mainType(MemberMainType.DEVELOPER)
+                    .categoryIds(List.of(testCategory.getId()))
+                    .build();
+        }
+
+        @Test
         @DisplayName("존재하지 않는 프로필 이미지 URL 사용 시 예외 발생")
         void signup_imageNotFound() {
             // given

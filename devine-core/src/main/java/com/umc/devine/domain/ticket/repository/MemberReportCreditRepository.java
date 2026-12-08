@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface MemberReportCreditRepository extends JpaRepository<MemberReportCredit, Long> {
@@ -29,6 +30,11 @@ public interface MemberReportCreditRepository extends JpaRepository<MemberReport
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE MemberReportCredit c SET c.remainingCount = c.remainingCount + :amount WHERE c.member = :member")
     int addCreditsByMember(@Param("member") Member member, @Param("amount") int amount);
+
+    /** 여러 회원에게 같은 수량을 한 번에 지급 (생성권 지급 쿠폰 일괄 발급용). 반환값은 갱신된 행 수. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE MemberReportCredit c SET c.remainingCount = c.remainingCount + :amount WHERE c.member IN :members")
+    int addCreditsByMembers(@Param("members") List<Member> members, @Param("amount") int amount);
 
     /**
      * 원자적 차감 — createReport의 동시성 제어용.

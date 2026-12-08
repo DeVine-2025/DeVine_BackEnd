@@ -7,12 +7,16 @@ import com.umc.devine.domain.coupon.entity.CouponCode;
 import com.umc.devine.domain.coupon.entity.MemberCoupon;
 import com.umc.devine.domain.coupon.exception.CouponException;
 import com.umc.devine.domain.coupon.exception.code.CouponErrorReason;
+import com.umc.devine.domain.coupon.helper.CouponTicketGranter;
+import com.umc.devine.domain.coupon.repository.CouponRepository;
 import com.umc.devine.domain.coupon.repository.MemberCouponRepository;
 import com.umc.devine.domain.coupon.repository.CouponCodeRepository;
 import com.umc.devine.domain.member.entity.Member;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -21,6 +25,8 @@ public class CouponCommandServiceImpl implements CouponCommandService {
 
     private final CouponCodeRepository couponCodeRepository;
     private final MemberCouponRepository memberCouponRepository;
+    private final CouponRepository couponRepository;
+    private final CouponTicketGranter couponTicketGranter;
 
     @Override
     public CouponResDTO.MemberCouponDTO registerByCode(String code, Member member) {
@@ -42,10 +48,26 @@ public class CouponCommandServiceImpl implements CouponCommandService {
         if (memberCouponRepository.existsByMemberAndCouponCode(member, couponCode)) {
             throw new CouponException(CouponErrorReason.COUPON_CODE_ALREADY_USED_BY_MEMBER);
         }
+        // 회원당 쿠폰 1장(UNIQUE coupon_id, member_id)이라 같은 쿠폰의 다른 코드나 직접 발급분이 있으면 저장 단계에서 500이 난다.
+        if (memberCouponRepository.existsByMemberAndCoupon(member, coupon)) {
+            throw new CouponException(CouponErrorReason.ALREADY_HAS_COUPON);
+        }
 
         couponCode.incrementUsedCount();
-        MemberCoupon memberCoupon = memberCouponRepository.save(MemberCoupon.issueFromCode(member, coupon, couponCode));
+        MemberCoupon issued = MemberCoupon.issueFromCode(member, coupon, couponCode);
+        boolean ticketCoupon = !coupon.getDiscountType().isDiscount();
+        if (ticketCoupon) {
+            // 생성권 지급 쿠폰은 등록 즉시 지급하고 사용 처리한다 (결제에 쓰이는 쿠폰이 아님).
+            issued.redeemForCredits();
+        }
+        MemberCoupon memberCoupon = memberCouponRepository.saveAndFlush(issued);
+        CouponResDTO.MemberCouponDTO response = CouponConverter.toMemberCouponDTO(memberCoupon);
 
-        return CouponConverter.toMemberCouponDTO(memberCoupon);
+        if (ticketCoupon) {
+            couponRepository.incrementUsedCountById(coupon.getId());
+            // 벌크 UPDATE가 영속성 컨텍스트를 비우므로 응답 DTO를 먼저 만든 뒤 지급한다.
+            couponTicketGranter.grant(coupon, List.of(member));
+        }
+        return response;
     }
 }

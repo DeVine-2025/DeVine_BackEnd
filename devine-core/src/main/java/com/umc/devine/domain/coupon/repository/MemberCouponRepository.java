@@ -47,4 +47,6 @@ public interface MemberCouponRepository extends JpaRepository<MemberCoupon, Long
 
     /** 공유 코드(max_uses > 1)를 같은 회원이 두 번 등록하는 것을 막기 위한 중복 체크. */
     boolean existsByMemberAndCouponCode(Member member, CouponCode couponCode);
+
+    boolean existsByMemberAndCoupon(Member member, Coupon coupon);
 }

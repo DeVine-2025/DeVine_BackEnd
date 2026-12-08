@@ -69,6 +69,12 @@ public class MemberCoupon extends BaseEntity {
         this.payment = payment;
     }
 
+    /** 생성권 지급(TICKET) 쿠폰을 결제 없이 지급 완료 처리한다. */
+    public void redeemForCredits() {
+        this.status = MemberCouponStatus.USED;
+        this.usedAt = LocalDateTime.now();
+    }
+
     public boolean isAvailable() {
         return this.status == MemberCouponStatus.AVAILABLE;
     }
