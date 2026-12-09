@@ -39,7 +39,7 @@ import static org.mockito.BDDMockito.given;
 
 /**
  * 실제 커밋 순서가 필요한 검증. 테스트 트랜잭션을 끄고 직접 커밋한다.
- * 운영에서는 OSIV 세션에서 @CurrentMember가 Member를 읽고, 서비스는 트랜잭션 없이 외부 API를 호출한다.
+ * 운영에서는 @CurrentMember가 트랜잭션 밖에서 Member를 읽고(open-in-view=false라 DETACHED), 서비스는 트랜잭션 없이 외부 API를 호출한다.
  */
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class MemberGithubLinkStatusCommitTest extends IntegrationTestSupport {
