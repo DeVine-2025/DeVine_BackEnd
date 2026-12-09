@@ -7,15 +7,21 @@ import com.umc.devine.global.exception.GeneralErrorReason;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -89,6 +95,62 @@ public class GeneralExceptionAdvice {
         GeneralErrorReason reason = GeneralErrorReason.BAD_REQUEST;
         return ResponseEntity.status(reason.getStatus())
                 .body(ApiResponse.onFailure(reason, detail));
+    }
+
+    // 지원하지 않는 HTTP 메서드 (405)
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<String>> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        log.warn("[MethodNotSupported] method: {}, supported: {}", ex.getMethod(), ex.getSupportedHttpMethods());
+
+        GeneralErrorReason reason = GeneralErrorReason.METHOD_NOT_ALLOWED;
+        Set<HttpMethod> supported = ex.getSupportedHttpMethods();
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(reason.getStatus());
+        String detail = null;
+        if (supported != null && !supported.isEmpty()) {
+            response.allow(supported.toArray(HttpMethod[]::new));
+            detail = "허용 메서드: " + supported.stream().map(HttpMethod::name).sorted().collect(Collectors.joining(", "));
+        }
+        return response.body(ApiResponse.onFailure(reason, detail));
+    }
+
+    // 필수 요청 파라미터(@RequestParam) 누락 (400)
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiResponse<String>> handleMissingParameter(MissingServletRequestParameterException ex) {
+        String detail = String.format("필수 요청 파라미터 '%s'이(가) 없습니다.", ex.getParameterName());
+        log.warn("[MissingParameter] {}", detail);
+
+        GeneralErrorReason reason = GeneralErrorReason.BAD_REQUEST;
+        return ResponseEntity.status(reason.getStatus())
+                .body(ApiResponse.onFailure(reason, detail));
+    }
+
+    // @RequestParam, @PathVariable 값을 대상 타입으로 변환하지 못한 경우 (400)
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<String>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        // 예외 메시지에는 변환 대상 클래스 이름 등이 담기므로 파라미터 이름만 응답한다.
+        String detail = String.format("요청 파라미터 '%s'의 값이 올바르지 않습니다.", ex.getName());
+        Class<?> requiredType = ex.getRequiredType();
+        if (requiredType != null && requiredType.isEnum()) {
+            String validValues = Arrays.stream(requiredType.getEnumConstants())
+                    .map(Object::toString)
+                    .collect(Collectors.joining(", "));
+            detail += String.format(" 허용 값: [%s]", validValues);
+        }
+        log.warn("[TypeMismatch] {} - value: {}", detail, ex.getValue());
+
+        GeneralErrorReason reason = GeneralErrorReason.BAD_REQUEST;
+        return ResponseEntity.status(reason.getStatus())
+                .body(ApiResponse.onFailure(reason, detail));
+    }
+
+    // 매핑된 핸들러도 정적 리소스도 없는 경로 (404)
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<String>> handleNoResourceFound(NoResourceFoundException ex) {
+        log.warn("[NoResourceFound] {} {}", ex.getHttpMethod(), ex.getResourcePath());
+
+        GeneralErrorReason reason = GeneralErrorReason.NOT_FOUND;
+        return ResponseEntity.status(reason.getStatus())
+                .body(ApiResponse.onFailure(reason, null));
     }
 
     // 그 외의 정의되지 않은 모든 예외 처리 (500)
