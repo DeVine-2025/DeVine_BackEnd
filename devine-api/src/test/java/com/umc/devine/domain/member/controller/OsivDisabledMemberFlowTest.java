@@ -215,6 +215,24 @@ class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("GitHub 레포 동기화 시 레포 저장이 실패해도 조회한 githubUsername은 DB에 남는다")
+    void syncGitRepos_keepsGithubUsernameWhenRepoSaveFails() throws Exception {
+        given(gitHubService.getUserInfo(CLERK_ID)).willReturn(Map.of("login", "osiv-octocat"));
+        // git_url은 NOT NULL이라 URL이 없는 레포는 저장에 실패한다
+        given(gitHubService.getContributedRepositories(CLERK_ID)).willReturn(List.of(
+                GitHubRepositoryDTO.builder().name("fresh").htmlUrl("https://github.com/osiv/fresh").build(),
+                GitHubRepositoryDTO.builder().name("broken").htmlUrl(null).build()));
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos")
+                        .with(authentication(auth)))
+                .andExpect(status().is5xxServerError());
+
+        Member saved = memberRepository.findById(memberId).orElseThrow();
+        assertThat(saved.getGithubUsername()).isEqualTo("osiv-octocat");
+        assertThat(gitRepoUrlRepository.findAllByMember(saved)).isEmpty();
+    }
+
+    @Test
     @DisplayName("닉네임으로 잔디 조회 시 비어 있던 githubUsername이 DB에 저장되고 외부 API는 트랜잭션 밖에서 호출된다")
     void getContributionsByNickname_persistsGithubUsernameOutsideTransaction() throws Exception {
         List<Boolean> transactionActive = new ArrayList<>();
