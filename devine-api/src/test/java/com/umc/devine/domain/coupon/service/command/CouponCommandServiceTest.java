@@ -3,6 +3,7 @@ package com.umc.devine.domain.coupon.service.command;
 import com.umc.devine.domain.coupon.dto.CouponResDTO;
 import com.umc.devine.domain.coupon.entity.Coupon;
 import com.umc.devine.domain.coupon.entity.CouponCode;
+import com.umc.devine.domain.coupon.entity.MemberCoupon;
 import com.umc.devine.domain.coupon.enums.DiscountType;
 import com.umc.devine.domain.coupon.enums.MemberCouponStatus;
 import com.umc.devine.domain.coupon.exception.CouponException;
@@ -130,6 +131,18 @@ class CouponCommandServiceTest extends IntegrationTestSupport {
                     .isInstanceOf(CouponException.class)
                     .satisfies(e -> assertThat(((CouponException) e).getReason())
                             .isEqualTo(CouponErrorReason.COUPON_CODE_ALREADY_USED_BY_MEMBER));
+        }
+
+        @Test
+        @DisplayName("관리자가 직접 발급한 쿠폰의 코드를 등록하면 400(ALREADY_HAS_COUPON)으로 거부된다")
+        void throwsWhenMemberAlreadyHoldsCouponIssuedDirectly() {
+            memberCouponRepository.save(MemberCoupon.issueTo(member, coupon));
+            couponCodeRepository.save(CouponCode.of(coupon, "DIRECT01", 10));
+
+            assertThatThrownBy(() -> couponCommandService.registerByCode("DIRECT01", member))
+                    .isInstanceOf(CouponException.class)
+                    .satisfies(e -> assertThat(((CouponException) e).getReason())
+                            .isEqualTo(CouponErrorReason.ALREADY_HAS_COUPON));
         }
 
         @Test
