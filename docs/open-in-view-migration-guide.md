@@ -87,7 +87,7 @@ OSIV=false로 바꾸면 @Transactional Service 메서드가 시작될 때 새 �
 | `MemberCommandServiceImpl.syncGithubLinkStatus()` | 회원 엔티티 대신 ID 기반 UPDATE(`memberRepository.updateGithubUsername(id, ...)`)로 반영 |
 | `MemberWithdrawalCommandServiceImpl.withdraw()` | 진입 시 회원을 락으로 재조회 |
 | `MatchingCommandServiceImpl.applyToProject()` 등 | 진입 시 `lockActiveMember(current.getId())`로 재조회 |
-| `MemberQueryServiceImpl.findContributionsByNickname()` | 대상 회원을 서비스 안에서 직접 조회 |
+| `MemberQueryServiceImpl.findContributionsByNickname()` | 대상 회원을 서비스 안에서 직접 조회 (#376에서 ID 기반 UPDATE로 변경) |
 | 작성자/권한 비교 | 전부 `getId().equals(...)` ID 비교라 인스턴스가 달라도 무관 |
 | Controller | 모두 DTO 반환, 엔티티를 직접 직렬화하지 않음 |
 | `@Async` 이벤트 리스너 | 원래 별도 스레드라 OSIV 범위 밖 |
@@ -95,6 +95,17 @@ OSIV=false로 바꾸면 @Transactional Service 메서드가 시작될 때 새 �
 | `Member`로 향하는 cascade | 없음. DETACHED 회원을 FK 참조로 넣어 저장해도 안전 |
 
 `devine-realtime`은 처음부터 `open-in-view: false`였다. `ChatController`는 `member.getId()`만 넘기고, SSE/WebSocket 인증은 `JdbcTemplate`으로 `memberId`만 조회한다.
+
+### 외부 API 호출을 트랜잭션 밖으로 옮긴 곳 (#376)
+
+OSIV를 꺼도 `@Transactional` 메서드 안에서 외부 API를 호출하면 응답을 기다리는 동안 DB 커넥션을 잡고 있다(5장 참고). 아래 메서드는 외부 호출을 트랜잭션 밖으로 옮겼다.
+
+| 메서드 | 변경 |
+|--------|------|
+| `MemberCommandServiceImpl.syncGitHubRepositories()` | `SUPPORTS`로 바꿔 Clerk·GitHub 호출을 트랜잭션 밖에서 실행. username 저장, 레포 upsert, 페이지 조회만 `TransactionTemplate`의 짧은 트랜잭션에서 처리. 회원 재조회 대신 `memberRepository.updateGithubUsername(id, ...)` 사용 |
+| `MemberQueryServiceImpl.findContributionsByNickname()` | `SUPPORTS`로 변경. username은 dirty checking 대신 `memberRepository.updateGithubUsername(id, ...)`로 저장 |
+| `MemberQueryServiceImpl.findMyContributions()` | DB를 쓰지 않으므로 `SUPPORTS`로 변경 |
+| `GitHubApiClient`의 GraphQL 호출(`getContributedRepositories()`, `getContributions()`) | read timeout이 있는 `externalApiRestClient` 사용 |
 
 ---
 
@@ -122,6 +133,26 @@ public MemberResDTO.MemberProfileDTO updateMember(Member currentMember, MemberRe
 
 > `@CurrentMember`가 엔티티 대신 `id`·`status` 등의 값 객체를 반환하도록 바꿔, DETACHED 엔티티가 서비스로 넘어가지 않게 하는 방안은 #389에서 논의한다.
 
+### 외부 API 호출은 트랜잭션 밖에서
+
+`hibernate.connection.provider_disables_autocommit` 설정이 없어 트랜잭션은 시작 시점에 DB 커넥션을 확보하고 끝날 때까지 반납하지 않는다. 읽기 전용 트랜잭션도 마찬가지다. 그래서 `@Transactional` 메서드 안에서 외부 API(Clerk, GitHub 등)를 호출하면 응답을 기다리는 동안 커넥션을 점유한다.
+
+- 외부 API를 호출하는 서비스 메서드는 **외부 호출 → 짧은 트랜잭션에서 DB 쓰기** 순서로 나눈다.
+- 클래스 레벨 `@Transactional`이 있으면 메서드에 `@Transactional(propagation = Propagation.SUPPORTS)`를 붙여 트랜잭션 없이 실행되게 한다.
+- DB 작업이 레포지토리 메서드 하나면 그 메서드의 트랜잭션으로 충분하다. 여러 쿼리를 한 트랜잭션으로 묶거나 dirty checking이 필요하면 `TransactionTemplate`을 쓴다. 같은 클래스의 메서드를 내부 호출하면 프록시를 거치지 않아 `@Transactional`이 적용되지 않는다.
+- 트랜잭션 없이 조회한 엔티티는 DETACHED다. 수정은 ID 기반 UPDATE 쿼리로 하거나 `TransactionTemplate` 안에서 다시 조회한 뒤 한다.
+- 외부 호출에는 read timeout이 있는 `externalApiRestClient`를 쓴다.
+
+```java
+@Override
+@Transactional(propagation = Propagation.SUPPORTS)
+public PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member member, MemberReqDTO.GitRepoSyncDTO dto) {
+    List<GitHubRepositoryDTO> githubRepos = gitHubService.getContributedRepositories(member.getClerkId());  // 트랜잭션 밖
+
+    return transactionTemplate.execute(status -> saveGitRepos(member, newGithubUsername, githubRepos, dto));  // 짧은 트랜잭션
+}
+```
+
 ---
 
 ## 6. 테스트 시 주의
@@ -130,6 +161,8 @@ public MemberResDTO.MemberProfileDTO updateMember(Member currentMember, MemberRe
 이 안에서는 `@CurrentMember` 회원도 MANAGED 상태라, DETACHED 회원을 수정해서 생기는 결함이 드러나지 않는다.
 
 DETACHED 회원 처리를 검증하려면 `OsivDisabledMemberFlowTest`나 `MemberGithubLinkStatusCommitTest`처럼 테스트 트랜잭션을 끄고(`@Transactional(propagation = Propagation.NOT_SUPPORTED)`) 실제 요청과 같은 트랜잭션 경계로 실행한 뒤, DB에서 다시 조회해 반영 여부를 확인한다. 이 경우 테스트 데이터는 직접 정리해야 한다.
+
+외부 API가 트랜잭션 밖에서 호출되는지도 같은 방식으로 검증한다. 테스트 트랜잭션이 켜져 있으면 `SUPPORTS` 메서드가 그 트랜잭션에 합류해 항상 트랜잭션 안으로 보인다. 테스트 트랜잭션을 끈 상태에서 외부 클라이언트 mock의 응답 시점에 `TransactionSynchronizationManager.isActualTransactionActive()`가 `false`인지 확인한다.
 
 ---
 
