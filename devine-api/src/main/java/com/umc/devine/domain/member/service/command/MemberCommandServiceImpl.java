@@ -334,37 +334,36 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     }
 
     /**
-     * 외부 API(Clerk, GitHub) 호출은 트랜잭션 밖에서 끝내고, DB 쓰기와 페이지 조회만 짧은 트랜잭션에서 처리한다.
+     * 외부 API(Clerk, GitHub) 호출은 트랜잭션 밖에서 하고, 레포 저장과 페이지 조회만 짧은 트랜잭션에서 처리한다.
      * SUPPORTS라 컨트롤러에서 호출되면 트랜잭션 없이 실행되어 외부 API 응답을 기다리는 동안 DB 커넥션을 잡지 않는다.
+     * username은 조회 직후 레포지토리 메서드의 트랜잭션에서 컬럼 단위 쿼리로 저장한다. 다른 컬럼을 덮어쓰지 않고, 이후 레포 조회나 저장이 실패해도 남는다.
      * 같은 클래스 내부 호출은 프록시를 거치지 않아 @Transactional이 적용되지 않으므로 TransactionTemplate을 쓴다.
      */
     @Override
     @Transactional(propagation = Propagation.SUPPORTS)
     public PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member member, MemberReqDTO.GitRepoSyncDTO dto) {
         // GitHub username이 없으면 조회해서 저장
-        String newGithubUsername = member.getGithubUsername() == null
-                ? (String) gitHubService.getUserInfo(member.getClerkId()).get("login")
-                : null;
+        if (member.getGithubUsername() == null) {
+            String githubUsername = (String) gitHubService.getUserInfo(member.getClerkId()).get("login");
+            if (githubUsername != null) {
+                memberRepository.updateGithubUsername(member.getId(), githubUsername);
+            }
+        }
 
         List<GitHubRepositoryDTO> githubRepos = gitHubService.getContributedRepositories(member.getClerkId());
 
-        return transactionTemplate.execute(status -> saveGitRepos(member, newGithubUsername, githubRepos, dto));
+        return transactionTemplate.execute(status -> saveGitRepos(member, githubRepos, dto));
     }
 
     /**
      * 반드시 트랜잭션 안에서 호출한다. 기존 레포의 설명 갱신이 dirty checking에 의존한다.
-     * member는 DETACHED 상태일 수 있어 쿼리 파라미터와 FK 참조로만 쓰고, username은 컬럼 단위 쿼리로 갱신해 다른 컬럼을 덮어쓰지 않는다.
+     * member는 DETACHED 상태일 수 있어 쿼리 파라미터와 FK 참조로만 쓴다.
      */
     private PagedResponse<MemberResDTO.GitRepoDTO> saveGitRepos(
             Member member,
-            String newGithubUsername,
             List<GitHubRepositoryDTO> githubRepos,
             MemberReqDTO.GitRepoSyncDTO dto
     ) {
-        if (newGithubUsername != null) {
-            memberRepository.updateGithubUsername(member.getId(), newGithubUsername);
-        }
-
         // 기존 레포를 한 번에 조회하여 Map으로 변환 (gitUrl -> GitRepoUrl)
         Map<String, GitRepoUrl> existingRepos = gitRepoUrlRepository.findAllByMember(member).stream()
                 .collect(Collectors.toMap(GitRepoUrl::getGitUrl, Function.identity()));
