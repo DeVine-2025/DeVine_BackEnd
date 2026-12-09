@@ -102,7 +102,7 @@ OSIV를 꺼도 `@Transactional` 메서드 안에서 외부 API를 호출하면 �
 
 | 메서드 | 변경 |
 |--------|------|
-| `MemberCommandServiceImpl.syncGitHubRepositories()` | `SUPPORTS`로 바꿔 Clerk·GitHub 호출을 트랜잭션 밖에서 실행. username 저장, 레포 upsert, 페이지 조회만 `TransactionTemplate`의 짧은 트랜잭션에서 처리. 회원 재조회 대신 `memberRepository.updateGithubUsername(id, ...)` 사용 |
+| `MemberCommandServiceImpl.syncGitHubRepositories()` | `SUPPORTS`로 바꿔 Clerk·GitHub 호출을 트랜잭션 밖에서 실행. 레포 upsert와 페이지 조회만 `TransactionTemplate`의 짧은 트랜잭션에서 처리. username은 회원 재조회 대신 조회 직후 `memberRepository.updateGithubUsername(id, ...)`로 저장하므로 레포 저장이 실패해도 남음 |
 | `MemberQueryServiceImpl.findContributionsByNickname()` | `SUPPORTS`로 변경. username은 dirty checking 대신 `memberRepository.updateGithubUsername(id, ...)`로 저장 |
 | `MemberQueryServiceImpl.findMyContributions()` | DB를 쓰지 않으므로 `SUPPORTS`로 변경 |
 | `GitHubApiClient`의 GraphQL 호출(`getContributedRepositories()`, `getContributions()`) | read timeout이 있는 `externalApiRestClient` 사용 |
@@ -149,7 +149,7 @@ public MemberResDTO.MemberProfileDTO updateMember(Member currentMember, MemberRe
 public PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member member, MemberReqDTO.GitRepoSyncDTO dto) {
     List<GitHubRepositoryDTO> githubRepos = gitHubService.getContributedRepositories(member.getClerkId());  // 트랜잭션 밖
 
-    return transactionTemplate.execute(status -> saveGitRepos(member, newGithubUsername, githubRepos, dto));  // 짧은 트랜잭션
+    return transactionTemplate.execute(status -> saveGitRepos(member, githubRepos, dto));  // 짧은 트랜잭션
 }
 ```
 
