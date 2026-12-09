@@ -54,6 +54,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -91,6 +92,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     private final ReportCreditCommandService reportCreditCommandService;
     private final EmailHasher emailHasher;
     private final MemberRestrictionRepository memberRestrictionRepository;
+    private final TransactionTemplate transactionTemplate;
 
     @Override
     public MemberResDTO.SignupResultDTO signup(ClerkPrincipal principal, MemberReqDTO.SignupDTO dto) {
@@ -331,18 +333,37 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         return savedUsername;
     }
 
+    /**
+     * 외부 API(Clerk, GitHub) 호출은 트랜잭션 밖에서 끝내고, DB 쓰기와 페이지 조회만 짧은 트랜잭션에서 처리한다.
+     * SUPPORTS라 컨트롤러에서 호출되면 트랜잭션 없이 실행되어 외부 API 응답을 기다리는 동안 DB 커넥션을 잡지 않는다.
+     * 같은 클래스 내부 호출은 프록시를 거치지 않아 @Transactional이 적용되지 않으므로 TransactionTemplate을 쓴다.
+     */
     @Override
-    public PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member currentMember, MemberReqDTO.GitRepoSyncDTO dto) {
-        Member member = findManagedMember(currentMember);
-
-        // GitHub username이 없으면 저장
-        if (member.getGithubUsername() == null) {
-            Map<String, Object> userInfo = gitHubService.getUserInfo(member.getClerkId());
-            String githubUsername = (String) userInfo.get("login");
-            member.updateGithubUsername(githubUsername);
-        }
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member member, MemberReqDTO.GitRepoSyncDTO dto) {
+        // GitHub username이 없으면 조회해서 저장
+        String newGithubUsername = member.getGithubUsername() == null
+                ? (String) gitHubService.getUserInfo(member.getClerkId()).get("login")
+                : null;
 
         List<GitHubRepositoryDTO> githubRepos = gitHubService.getContributedRepositories(member.getClerkId());
+
+        return transactionTemplate.execute(status -> saveGitRepos(member, newGithubUsername, githubRepos, dto));
+    }
+
+    /**
+     * 반드시 트랜잭션 안에서 호출한다. 기존 레포의 설명 갱신이 dirty checking에 의존한다.
+     * member는 DETACHED 상태일 수 있어 쿼리 파라미터와 FK 참조로만 쓰고, username은 컬럼 단위 쿼리로 갱신해 다른 컬럼을 덮어쓰지 않는다.
+     */
+    private PagedResponse<MemberResDTO.GitRepoDTO> saveGitRepos(
+            Member member,
+            String newGithubUsername,
+            List<GitHubRepositoryDTO> githubRepos,
+            MemberReqDTO.GitRepoSyncDTO dto
+    ) {
+        if (newGithubUsername != null) {
+            memberRepository.updateGithubUsername(member.getId(), newGithubUsername);
+        }
 
         // 기존 레포를 한 번에 조회하여 Map으로 변환 (gitUrl -> GitRepoUrl)
         Map<String, GitRepoUrl> existingRepos = gitRepoUrlRepository.findAllByMember(member).stream()
