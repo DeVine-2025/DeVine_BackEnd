@@ -259,7 +259,8 @@ public class GitHubApiClient {
         Map<String, Object> requestBody = Map.of("query", query);
 
         try {
-            Map<String, Object> response = restClient.post()
+            // 응답이 없을 때 무한정 기다리지 않도록 read timeout이 있는 클라이언트 사용
+            Map<String, Object> response = externalApiRestClient.post()
                     .uri(url)
                     .header("Authorization", "Bearer " + accessToken)
                     .header("Accept", "application/vnd.github+json")
@@ -418,7 +419,8 @@ public class GitHubApiClient {
         Map<String, Object> requestBody = Map.of("query", query);
 
         try {
-            return restClient.post()
+            // 페이지마다 호출되므로 응답이 없을 때 무한정 기다리지 않도록 read timeout이 있는 클라이언트 사용
+            return externalApiRestClient.post()
                     .uri(url)
                     .header("Authorization", "Bearer " + accessToken)
                     .header("Accept", "application/vnd.github+json")
