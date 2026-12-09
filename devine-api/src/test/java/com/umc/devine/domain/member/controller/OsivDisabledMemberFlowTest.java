@@ -4,13 +4,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.umc.devine.domain.category.enums.CategoryGenre;
 import com.umc.devine.domain.category.repository.MemberCategoryRepository;
 import com.umc.devine.domain.member.dto.MemberReqDTO;
+import com.umc.devine.domain.member.entity.GitRepoUrl;
 import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
+import com.umc.devine.domain.member.repository.GitRepoUrlRepository;
 import com.umc.devine.domain.member.repository.MemberRepository;
 import com.umc.devine.global.security.ClerkPrincipal;
 import com.umc.devine.infrastructure.clerk.ClerkApiClient;
 import com.umc.devine.infrastructure.github.GitHubService;
+import com.umc.devine.infrastructure.github.dto.GitHubRepositoryDTO;
 import com.umc.devine.support.ControllerIntegrationTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,13 +27,16 @@ import org.springframework.security.core.Authentication;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -39,7 +45,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * open-in-view=false 환경에서 @CurrentMember로 받은 회원을 수정하는 API가 실제로 DB에 반영되는지 검증한다.
+ * open-in-view=false 환경에서 @CurrentMember로 받은 회원을 수정하는 API가 실제로 DB에 반영되는지,
+ * 외부 API를 호출하는 API가 그 호출을 트랜잭션 밖에서 하는지 검증한다.
  *
  * IntegrationTestSupport의 클래스 레벨 @Transactional을 그대로 쓰면 요청 전체가 하나의 테스트 트랜잭션에 포함되고,
  * 그 안에서는 회원 엔티티가 항상 MANAGED 상태라 DETACHED 회원 수정 결함이 드러나지 않는다.
@@ -52,6 +59,7 @@ class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
 
     @Autowired private MemberRepository memberRepository;
     @Autowired private MemberCategoryRepository memberCategoryRepository;
+    @Autowired private GitRepoUrlRepository gitRepoUrlRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private ObjectMapper objectMapper;
 
@@ -140,6 +148,106 @@ class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
 
         Member saved = memberRepository.findById(memberId).orElseThrow();
         assertThat(saved.getGithubUsername()).isEqualTo("osiv-octocat");
+    }
+
+    @Test
+    @DisplayName("GitHub 레포 동기화 시 신규 레포는 저장되고 기존 레포의 설명은 갱신된다")
+    void syncGitRepos_savesNewRepoAndUpdatesExistingDescription() throws Exception {
+        Member member = memberRepository.findById(memberId).orElseThrow();
+        gitRepoUrlRepository.save(GitRepoUrl.builder()
+                .member(member)
+                .gitUrl("https://github.com/osiv/existing")
+                .gitDescription("이전 설명")
+                .build());
+        given(gitHubService.getUserInfo(CLERK_ID)).willReturn(Map.of("login", "osiv-octocat"));
+        given(gitHubService.getContributedRepositories(CLERK_ID)).willReturn(List.of(
+                GitHubRepositoryDTO.builder().name("existing").htmlUrl("https://github.com/osiv/existing").description("바뀐 설명").build(),
+                GitHubRepositoryDTO.builder().name("fresh").htmlUrl("https://github.com/osiv/fresh").description("새 레포").build()));
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk());
+
+        assertThat(gitRepoUrlRepository.findAllByMember(member))
+                .extracting(GitRepoUrl::getGitUrl, GitRepoUrl::getGitDescription)
+                .containsExactlyInAnyOrder(
+                        tuple("https://github.com/osiv/existing", "바뀐 설명"),
+                        tuple("https://github.com/osiv/fresh", "새 레포"));
+    }
+
+    @Test
+    @DisplayName("GitHub 레포 동기화 시 외부 API는 트랜잭션 밖에서 호출된다")
+    void syncGitRepos_callsExternalApiOutsideTransaction() throws Exception {
+        List<Boolean> transactionActive = new ArrayList<>();
+        given(gitHubService.getUserInfo(CLERK_ID)).willAnswer(inv -> {
+            transactionActive.add(TransactionSynchronizationManager.isActualTransactionActive());
+            return Map.of("login", "osiv-octocat");
+        });
+        given(gitHubService.getContributedRepositories(CLERK_ID)).willAnswer(inv -> {
+            transactionActive.add(TransactionSynchronizationManager.isActualTransactionActive());
+            return List.of();
+        });
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk());
+
+        assertThat(transactionActive).containsExactly(false, false);
+    }
+
+    @Test
+    @DisplayName("GitHub 레포 동기화 중 커밋된 다른 회원 정보 수정을 덮어쓰지 않는다")
+    void syncGitRepos_doesNotOverwriteConcurrentMemberUpdate() throws Exception {
+        given(gitHubService.getUserInfo(CLERK_ID)).willReturn(Map.of("login", "osiv-octocat"));
+        given(gitHubService.getContributedRepositories(CLERK_ID)).willAnswer(inv -> {
+            // 외부 API 응답을 기다리는 동안 다른 요청이 비공개로 바꾸고 커밋한 상황
+            jdbcTemplate.update("UPDATE member SET disclosure = false WHERE member_id = ?", memberId);
+            return List.of();
+        });
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk());
+
+        Member saved = memberRepository.findById(memberId).orElseThrow();
+        assertThat(saved.getDisclosure()).isFalse();
+        assertThat(saved.getGithubUsername()).isEqualTo("osiv-octocat");
+    }
+
+    @Test
+    @DisplayName("닉네임으로 잔디 조회 시 비어 있던 githubUsername이 DB에 저장되고 외부 API는 트랜잭션 밖에서 호출된다")
+    void getContributionsByNickname_persistsGithubUsernameOutsideTransaction() throws Exception {
+        List<Boolean> transactionActive = new ArrayList<>();
+        given(gitHubService.getUserInfo(CLERK_ID)).willAnswer(inv -> {
+            transactionActive.add(TransactionSynchronizationManager.isActualTransactionActive());
+            return Map.of("login", "osiv-octocat");
+        });
+        given(gitHubService.getContributionsByUsername("osiv-octocat", null, null)).willAnswer(inv -> {
+            transactionActive.add(TransactionSynchronizationManager.isActualTransactionActive());
+            return List.of();
+        });
+
+        mockMvc.perform(get("/api/v1/members/osivbefore/contributions"))
+                .andExpect(status().isOk());
+
+        assertThat(transactionActive).containsExactly(false, false);
+        assertThat(memberRepository.findById(memberId).orElseThrow().getGithubUsername()).isEqualTo("osiv-octocat");
+    }
+
+    @Test
+    @DisplayName("내 잔디 조회 시 외부 API는 트랜잭션 밖에서 호출된다")
+    void getMyContributions_callsExternalApiOutsideTransaction() throws Exception {
+        List<Boolean> transactionActive = new ArrayList<>();
+        given(gitHubService.getContributions(CLERK_ID, null, null)).willAnswer(inv -> {
+            transactionActive.add(TransactionSynchronizationManager.isActualTransactionActive());
+            return List.of();
+        });
+
+        mockMvc.perform(get("/api/v1/members/me/contributions")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk());
+
+        assertThat(transactionActive).containsExactly(false);
     }
 
     @Test
