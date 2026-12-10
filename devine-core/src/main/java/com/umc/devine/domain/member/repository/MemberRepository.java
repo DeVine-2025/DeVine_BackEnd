@@ -77,9 +77,7 @@ public interface MemberRepository extends JpaRepository<Member, Long>, MemberQue
     @Query("UPDATE Member m SET m.githubUsername = :githubUsername, m.updatedAt = CURRENT_TIMESTAMP WHERE m.id = :id")
     int updateGithubUsername(@Param("id") Long id, @Param("githubUsername") String githubUsername);
 
-    @Query("SELECT COUNT(m) > 0 FROM Member m WHERE m.clerkId = :clerkId AND m.used = 'ACTIVE'")
-    boolean existsByClerkId(@Param("clerkId") String clerkId);
-
+    /** 가입 여부 확인용. uk_member_clerk_id가 모든 상태에 적용되므로 상태로 거르지 않는다. 탈퇴로 익명화되면 clerkId가 비워져 조회되지 않는다. */
     @Query("SELECT COUNT(m) > 0 FROM Member m WHERE m.clerkId = :clerkId")
     boolean existsByClerkIdInAnyStatus(@Param("clerkId") String clerkId);
 

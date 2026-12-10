@@ -263,14 +263,14 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
     }
 
     @Nested
-    @DisplayName("existsByClerkId")
-    class ExistsByClerkIdTest {
+    @DisplayName("existsByClerkIdInAnyStatus")
+    class ExistsByClerkIdInAnyStatusTest {
 
         @Test
         @DisplayName("존재하는 ClerkId면 true를 반환한다")
-        void existsByClerkId_true() {
+        void existsByClerkIdInAnyStatus_true() {
             // when
-            boolean result = memberRepository.existsByClerkId("clerk_test_123");
+            boolean result = memberRepository.existsByClerkIdInAnyStatus("clerk_test_123");
 
             // then
             assertThat(result).isTrue();
@@ -278,23 +278,23 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
 
         @Test
         @DisplayName("존재하지 않는 ClerkId면 false를 반환한다")
-        void existsByClerkId_false() {
+        void existsByClerkIdInAnyStatus_false() {
             // when
-            boolean result = memberRepository.existsByClerkId("nonexistent_clerk_id");
+            boolean result = memberRepository.existsByClerkIdInAnyStatus("nonexistent_clerk_id");
 
             // then
             assertThat(result).isFalse();
         }
 
         @Test
-        @DisplayName("탈퇴한 회원의 ClerkId는 false를 반환한다")
-        void existsByClerkId_deletedMember() {
+        @DisplayName("탈퇴로 익명화된 회원의 ClerkId는 false를 반환한다")
+        void existsByClerkIdInAnyStatus_withdrawnMember() {
             // given
-            testMember.withdraw();
-            memberRepository.save(testMember);
+            testMember.anonymizeForWithdrawal();
+            memberRepository.saveAndFlush(testMember);
 
             // when
-            boolean result = memberRepository.existsByClerkId("clerk_test_123");
+            boolean result = memberRepository.existsByClerkIdInAnyStatus("clerk_test_123");
 
             // then
             assertThat(result).isFalse();

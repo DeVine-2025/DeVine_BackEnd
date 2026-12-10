@@ -76,6 +76,7 @@ import java.util.stream.Collectors;
 public class MemberCommandServiceImpl implements MemberCommandService {
 
     private static final String MEMBER_NICKNAME_UNIQUE_CONSTRAINT = "uk_member_nickname";
+    private static final String MEMBER_CLERK_ID_UNIQUE_CONSTRAINT = "uk_member_clerk_id";
 
     private final MemberRepository memberRepository;
     private final MemberCategoryRepository memberCategoryRepository;
@@ -98,8 +99,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
     @Override
     public MemberResDTO.SignupResultDTO signup(ClerkPrincipal principal, MemberReqDTO.SignupDTO dto) {
-        // 1. 이미 가입된 회원인지 확인
-        if (memberRepository.existsByClerkId(principal.getClerkId())) {
+        // 1. 이미 가입된 회원인지 확인. 정지·탈퇴 대기 회원도 clerkId를 유지하므로 DB 제약과 같이 상태와 무관하게 확인한다.
+        if (memberRepository.existsByClerkIdInAnyStatus(principal.getClerkId())) {
             throw new MemberException(MemberErrorReason.ALREADY_REGISTERED);
         }
 
@@ -149,7 +150,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
         // 6. Member 생성 및 저장
         Member member = MemberConverter.toMember(dto, principal);
-        saveWithNicknameUniqueCheck(member);
+        saveWithUniqueCheck(member);
 
         // 7. 약관 동의 저장
         List<MemberAgreement> agreements = MemberConverter.toMemberAgreements(member, allTerms, dto.agreements());
@@ -207,7 +208,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
         // 닉네임 UPDATE를 여기서 실행해 유니크 위반을 메서드 안에서 잡는다. 커밋 시점까지 미루면 변환할 수 없다.
         if (nicknameChanged) {
-            saveWithNicknameUniqueCheck(member);
+            saveWithUniqueCheck(member);
         }
 
         // 카테고리 업데이트 (orphanRemoval + flush로 DELETE 후 INSERT 보장)
@@ -405,22 +406,31 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         }
     }
 
-    // 같은 닉네임으로 동시에 요청하면 둘 다 사전 검사를 통과할 수 있다. 이때 uk_member_nickname에 걸린 쪽도 사전 검사와 같은 400으로 응답한다.
-    // 다른 제약 위반은 닉네임 중복이 아니므로 그대로 던진다.
-    private void saveWithNicknameUniqueCheck(Member member) {
+    // 같은 닉네임이나 같은 계정으로 동시에 요청하면 둘 다 사전 검사를 통과할 수 있다.
+    // 이때 유일 제약에 걸린 쪽도 사전 검사와 같은 오류(닉네임 400, 가입 여부 409)로 응답한다.
+    // 그 밖의 제약 위반은 중복이 아니므로 그대로 던진다.
+    private void saveWithUniqueCheck(Member member) {
         try {
             memberRepository.saveAndFlush(member);
         } catch (DataIntegrityViolationException e) {
-            if (!isDuplicateNickname(e)) {
-                throw e;
-            }
-            throw new MemberException(MemberErrorReason.NICKNAME_DUPLICATED);
+            throw findDuplicateReason(e)
+                    .<RuntimeException>map(MemberException::new)
+                    .orElse(e);
         }
     }
 
-    private boolean isDuplicateNickname(DataIntegrityViolationException e) {
-        return e.getCause() instanceof ConstraintViolationException violation
-                && MEMBER_NICKNAME_UNIQUE_CONSTRAINT.equalsIgnoreCase(violation.getConstraintName());
+    private Optional<MemberErrorReason> findDuplicateReason(DataIntegrityViolationException e) {
+        if (!(e.getCause() instanceof ConstraintViolationException violation)) {
+            return Optional.empty();
+        }
+        String constraintName = violation.getConstraintName();
+        if (MEMBER_NICKNAME_UNIQUE_CONSTRAINT.equalsIgnoreCase(constraintName)) {
+            return Optional.of(MemberErrorReason.NICKNAME_DUPLICATED);
+        }
+        if (MEMBER_CLERK_ID_UNIQUE_CONSTRAINT.equalsIgnoreCase(constraintName)) {
+            return Optional.of(MemberErrorReason.ALREADY_REGISTERED);
+        }
+        return Optional.empty();
     }
 
     /**
