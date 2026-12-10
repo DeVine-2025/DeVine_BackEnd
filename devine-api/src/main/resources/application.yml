@@ -8,6 +8,11 @@ spring:
   application:
     name: DeVine-API
 
+  # OSIV 비활성화: 영속성 컨텍스트를 요청 전체가 아니라 트랜잭션 범위로 한정한다
+  # @CurrentMember로 받은 Member는 DETACHED 상태다 (docs/open-in-view-migration-guide.md 참고)
+  jpa:
+    open-in-view: false
+
   datasource:
     hikari:
       maximum-pool-size: ${HIKARI_POOL_SIZE:15}

@@ -184,7 +184,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     }
 
     @Override
-    public MemberResDTO.MemberProfileDTO updateMember(Member member, MemberReqDTO.UpdateMemberDTO dto) {
+    public MemberResDTO.MemberProfileDTO updateMember(Member currentMember, MemberReqDTO.UpdateMemberDTO dto) {
+        Member member = findManagedMember(currentMember);
 
         // 닉네임 중복 검증
         boolean nicknameChanged = dto.nickname() != null && !dto.nickname().equals(member.getNickname());
@@ -341,7 +342,9 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     }
 
     @Override
-    public PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member member, MemberReqDTO.GitRepoSyncDTO dto) {
+    public PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member currentMember, MemberReqDTO.GitRepoSyncDTO dto) {
+        Member member = findManagedMember(currentMember);
+
         // GitHub username이 없으면 저장
         if (member.getGithubUsername() == null) {
             Map<String, Object> userInfo = gitHubService.getUserInfo(member.getClerkId());
@@ -418,6 +421,15 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     private boolean isDuplicateNickname(DataIntegrityViolationException e) {
         return e.getCause() instanceof ConstraintViolationException violation
                 && MEMBER_NICKNAME_UNIQUE_CONSTRAINT.equalsIgnoreCase(violation.getConstraintName());
+    }
+
+    /**
+     * @CurrentMember로 받은 회원은 트랜잭션 밖(ArgumentResolver)에서 조회돼 open-in-view=false 환경에서는 DETACHED 상태다.
+     * 회원 필드를 수정하거나 LAZY 컬렉션에 접근하려면 현재 트랜잭션의 영속성 컨텍스트에서 다시 조회해야 한다.
+     */
+    private Member findManagedMember(Member currentMember) {
+        return memberRepository.findById(currentMember.getId())
+                .orElseThrow(() -> new MemberException(MemberErrorReason.NOT_FOUND));
     }
 
     private void validateProfileImage(String imageUrl) {
