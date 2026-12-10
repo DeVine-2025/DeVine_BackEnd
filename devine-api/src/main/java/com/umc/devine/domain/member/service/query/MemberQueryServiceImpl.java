@@ -2,6 +2,7 @@ package com.umc.devine.domain.member.service.query;
 
 import com.umc.devine.domain.member.repository.MemberBlockRepository;
 import com.umc.devine.domain.auth.exception.AuthException;
+import com.umc.devine.domain.auth.exception.code.AuthErrorReason;
 import com.umc.devine.domain.category.entity.mapping.MemberCategory;
 import com.umc.devine.domain.category.enums.CategoryGenre;
 import com.umc.devine.domain.category.repository.MemberCategoryRepository;
@@ -187,8 +188,11 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 Map<String, Object> userInfo = gitHubService.getUserInfo(member.getClerkId());
                 githubUsername = (String) userInfo.get("login");
             } catch (AuthException e) {
-                // GitHub 연동이 안 되어 있으면 에러
-                throw new MemberException(MemberErrorReason.GITHUB_USERNAME_NOT_FOUND);
+                // GitHub 연동이 안 되어 있을 때만 username 없음으로 응답. Clerk·GitHub 장애는 원래 오류 그대로 전달
+                if (e.getReason() == AuthErrorReason.GITHUB_TOKEN_NOT_FOUND) {
+                    throw new MemberException(MemberErrorReason.GITHUB_USERNAME_NOT_FOUND);
+                }
+                throw e;
             }
             if (githubUsername != null) {
                 memberRepository.updateGithubUsername(member.getId(), githubUsername);
