@@ -287,8 +287,8 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
         }
 
         @ParameterizedTest
-        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
-        @DisplayName("ACTIVE가 아닌 회원의 ClerkId도 true를 반환한다")
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL", "DELETED"})
+        @DisplayName("ACTIVE가 아닌 회원의 ClerkId도 true를 반환한다 (강제탈퇴 확정으로 익명화 없이 DELETED가 된 회원 포함)")
         void existsByClerkIdInAnyStatus_nonActive(MemberStatus status) {
             // given
             memberRepository.save(Member.builder()

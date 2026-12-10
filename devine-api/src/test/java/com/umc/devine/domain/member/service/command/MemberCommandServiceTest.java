@@ -233,8 +233,8 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
         }
 
         @ParameterizedTest
-        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
-        @DisplayName("ACTIVE가 아닌 회원이 새 닉네임으로 가입을 요청해도 ALREADY_REGISTERED로 거부된다")
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL", "DELETED"})
+        @DisplayName("ACTIVE가 아닌 회원이 새 닉네임으로 가입을 요청해도 ALREADY_REGISTERED로 거부된다 (강제탈퇴 확정 회원 포함)")
         void signup_alreadyRegisteredNonActiveMember(MemberStatus status) {
             // given
             Member existing = saveMemberWithNickname("existinguser", status);
