@@ -66,7 +66,7 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
         Target target = resolveTarget(complainant, request);
 
         validateNotDuplicated(complainant, request.targetType(), target);
-        validateDailyLimit(complainant);
+        validateDailyLimit(complainant, request.targetType(), target);
 
         Complaint complaint = saveComplaint(Complaint.builder()
                 .complainant(complainant)
@@ -206,12 +206,15 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
                 && COMPLAINANT_TARGET_UNIQUE_INDEX.equalsIgnoreCase(violation.getConstraintName());
     }
 
-    private void validateDailyLimit(Member complainant) {
+    private void validateDailyLimit(Member complainant, ComplaintTargetType targetType, Target target) {
         LocalDate today = LocalDate.now(KST);
         LocalDateTime from = today.atStartOfDay();
         LocalDateTime to = today.plusDays(1).atStartOfDay().minusNanos(1);
 
         if (complaintRepository.countByComplainantIdAndCreatedAtBetween(complainant.getId(), from, to) >= DAILY_LIMIT) {
+            // 같은 대상을 동시에 신고해 둘 다 중복 검사를 통과했는데, 앞선 요청이 그 사이 커밋되면서 한도를 채웠을 수 있다.
+            // 이 경우는 한도 초과가 아니라 중복 신고이므로 중복 여부를 한 번 더 확인한다.
+            validateNotDuplicated(complainant, targetType, target);
             throw new ComplaintException(ComplaintErrorReason.DAILY_LIMIT_EXCEEDED);
         }
     }
