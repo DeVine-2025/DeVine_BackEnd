@@ -44,6 +44,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -133,6 +134,30 @@ class ComplaintCreateConcurrencyTest extends IntegrationTestSupport {
         assertThat(countComplaints()).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("둘 다 중복 검사를 통과한 뒤 앞선 신고가 커밋돼 일일 한도를 채워도 늦은 신고는 한도 초과가 아니라 409(DUPLICATE_TARGET)로 거부된다")
+    void create_afterFirstCommittedFillsDailyLimit_isDuplicateNotDailyLimit() {
+        for (int i = 0; i < 4; i++) {
+            ChatMessage other = chatMessageRepository.save(ChatMessage.builder()
+                    .chatRoom(room)
+                    .sender(respondent)
+                    .content("다른 메시지 " + i)
+                    .build());
+            report(ComplaintTargetType.CHAT, other.getId());
+        }
+        report(ComplaintTargetType.CHAT, message.getId());
+
+        // 늦은 요청의 사전 검사는 앞선 신고가 커밋되기 전에 끝났으므로 '중복 아님'이고, 그 뒤 조회는 실제 DB를 본다.
+        AtomicBoolean preCheck = new AtomicBoolean(true);
+        doAnswer(invocation -> !preCheck.getAndSet(false) && existsInDb(message.getId()))
+                .when(complaintRepository).existsByComplainantIdAndTargetTypeAndTargetId(any(), any(), any());
+
+        assertThatThrownBy(() -> report(ComplaintTargetType.CHAT, message.getId()))
+                .isInstanceOf(ComplaintException.class)
+                .extracting("reason").isEqualTo(ComplaintErrorReason.DUPLICATE_TARGET);
+        assertThat(countComplaints()).isEqualTo(5);
+    }
+
     private void assertOnlyOneSavedWhenBothPassPreCheck(ComplaintTargetType targetType, Long targetId) throws Exception {
         // 두 요청이 모두 사전 검사에 도달한 뒤에야 저장으로 넘어가게 한다.
         // 이 시점에는 어느 쪽도 저장하지 않았으므로 사전 검사 결과는 둘 다 '중복 아님'이다.
@@ -180,6 +205,12 @@ class ComplaintCreateConcurrencyTest extends IntegrationTestSupport {
                 .targetId(targetId)
                 .reasonCode(ComplaintReasonCode.ABUSE)
                 .build());
+    }
+
+    private boolean existsInDb(Long chatMessageId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM complaint WHERE complainant_member_id = ? AND target_type = 'CHAT' AND target_id = ?)",
+                Boolean.class, complainant.getId(), chatMessageId));
     }
 
     private Integer countComplaints() {
