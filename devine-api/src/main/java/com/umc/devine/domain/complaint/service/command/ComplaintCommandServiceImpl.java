@@ -20,8 +20,10 @@ import com.umc.devine.domain.member.repository.MemberRepository;
 import com.umc.devine.domain.project.entity.Project;
 import com.umc.devine.infrastructure.email.EmailNotificationEvent;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -41,6 +43,8 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
     private static final String OPERATIONS_EMAIL = "projectdevine2025@gmail.com";
     private static final List<ComplaintStatus> IN_PROGRESS_STATUSES =
             List.of(ComplaintStatus.PENDING, ComplaintStatus.IN_REVIEW);
+    /** complaint의 UNIQUE(complainant_member_id, target_type, target_id) 인덱스 이름 (V20261108000000__337_alter_complaint_reason.sql). */
+    private static final String COMPLAINANT_TARGET_UNIQUE_INDEX = "uk_complaint_complainant_target";
 
     private final MemberBlockRepository blockRepository;
     private final ComplaintRepository complaintRepository;
@@ -64,7 +68,7 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
         validateNotDuplicated(complainant, request.targetType(), target);
         validateDailyLimit(complainant);
 
-        Complaint complaint = complaintRepository.save(Complaint.builder()
+        Complaint complaint = saveComplaint(Complaint.builder()
                 .complainant(complainant)
                 .respondentMember(target.respondent())
                 .targetType(request.targetType())
@@ -111,7 +115,7 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
             throw new ComplaintException(ComplaintErrorReason.TARGET_NOT_FOUND);
         }
         Project project = targetReader.findVisibleProjectWithMember(projectId)
-                .orElseThrow(() -> new ComplaintException(ComplaintErrorReason.TARGET_NOT_FOUND));
+                .orElseThrow(() -> new ComplaintException(invisibleProjectReason(complainant, projectId)));
         if (project.isOwnedBy(complainant)) {
             throw new ComplaintException(ComplaintErrorReason.SELF_COMPLAINT);
         }
@@ -120,6 +124,17 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
             throw new ComplaintException(ComplaintErrorReason.TARGET_NOT_FOUND);
         }
         return new Target(pm, project.getId(), project.getName(), pm.getNickname());
+    }
+
+    /**
+     * 프로젝트는 신고가 접수되면 바로 가려지므로, 같은 신고자의 다음 요청은 프로젝트를 조회하지 못한다.
+     * 본인이 이미 신고한 프로젝트면 대상 없음이 아니라 중복 신고로 응답한다. 삭제된 프로젝트는 대상 없음을 유지한다.
+     */
+    private ComplaintErrorReason invisibleProjectReason(Member complainant, Long projectId) {
+        boolean alreadyReported = targetReader.findBlindableProject(projectId).isPresent()
+                && complaintRepository.existsByComplainantIdAndTargetTypeAndTargetId(
+                        complainant.getId(), ComplaintTargetType.PROJECT, projectId);
+        return alreadyReported ? ComplaintErrorReason.DUPLICATE_TARGET : ComplaintErrorReason.TARGET_NOT_FOUND;
     }
 
     private Target resolveDeveloper(Member complainant, String nickname) {
@@ -170,6 +185,25 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
                 complainant.getId(), targetType, target.targetId())) {
             throw new ComplaintException(ComplaintErrorReason.DUPLICATE_TARGET);
         }
+    }
+
+    private Complaint saveComplaint(Complaint complaint) {
+        try {
+            return complaintRepository.saveAndFlush(complaint);
+        } catch (DataIntegrityViolationException e) {
+            // 같은 프로젝트·채팅 메시지 신고가 동시에 들어오면 위 사전 검사를 둘 다 통과할 수 있다.
+            // 이때 유일 인덱스에 걸린 쪽도 사전 검사와 같은 409로 응답한다.
+            // 다른 제약(FK 등) 위반은 중복 신고가 아니므로 그대로 던진다.
+            if (!isDuplicateTarget(e)) {
+                throw e;
+            }
+            throw new ComplaintException(ComplaintErrorReason.DUPLICATE_TARGET);
+        }
+    }
+
+    private boolean isDuplicateTarget(DataIntegrityViolationException e) {
+        return e.getCause() instanceof ConstraintViolationException violation
+                && COMPLAINANT_TARGET_UNIQUE_INDEX.equalsIgnoreCase(violation.getConstraintName());
     }
 
     private void validateDailyLimit(Member complainant) {
