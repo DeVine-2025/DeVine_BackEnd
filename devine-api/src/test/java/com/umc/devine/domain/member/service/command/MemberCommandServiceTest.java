@@ -12,6 +12,7 @@ import com.umc.devine.domain.member.enums.ContactType;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.exception.MemberException;
+import com.umc.devine.domain.member.exception.code.MemberErrorReason;
 import com.umc.devine.domain.member.repository.ContactRepository;
 import com.umc.devine.domain.member.repository.MemberRepository;
 import com.umc.devine.domain.member.repository.TermsRepository;
@@ -32,6 +33,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.Arrays;
@@ -94,6 +97,17 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
                 .mainType(MemberMainType.DEVELOPER)
                 .disclosure(true)
                 .used(MemberStatus.ACTIVE)
+                .build());
+    }
+
+    private Member saveMemberWithNickname(String nickname, MemberStatus status) {
+        return memberRepository.save(Member.builder()
+                .clerkId("clerk_" + nickname)
+                .name("다른사용자")
+                .nickname(nickname)
+                .mainType(MemberMainType.DEVELOPER)
+                .disclosure(true)
+                .used(status)
                 .build());
     }
 
@@ -246,6 +260,39 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
                     .isInstanceOf(MemberException.class);
         }
 
+        @ParameterizedTest
+        @EnumSource(value = MemberStatus.class, names = {"ACTIVE", "INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
+        @DisplayName("다른 회원이 쓰는 닉네임으로 가입하면 회원 상태와 무관하게 NICKNAME_DUPLICATED로 거부된다")
+        void signup_duplicateNickname(MemberStatus status) {
+            // given
+            saveMemberWithNickname("takenuser", status);
+
+            ClerkPrincipal principal = new ClerkPrincipal(
+                    "clerk_new_user_dup",
+                    "dup@example.com",
+                    "새사용자",
+                    null
+            );
+
+            MemberReqDTO.SignupDTO dto = MemberReqDTO.SignupDTO.builder()
+                    .agreements(allRequiredTerms.stream()
+                            .map(t -> MemberReqDTO.AgreementDTO.builder()
+                                    .termsId(t.getId())
+                                    .agreed(true)
+                                    .build())
+                            .toList())
+                    .nickname("takenuser")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .categoryIds(List.of(testCategory.getId()))
+                    .build();
+
+            // when & then
+            assertThatThrownBy(() -> memberCommandService.signup(principal, dto))
+                    .isInstanceOf(MemberException.class)
+                    .satisfies(e -> assertThat(((MemberException) e).getReason())
+                            .isEqualTo(MemberErrorReason.NICKNAME_DUPLICATED));
+        }
+
         @Test
         @DisplayName("필수 약관 미동의 시 예외 발생")
         void signup_requiredTermsNotAgreed() {
@@ -318,6 +365,24 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
             // when & then
             assertThatThrownBy(() -> memberCommandService.updateMember(testMember, dto))
                     .isInstanceOf(MemberException.class);
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
+        @DisplayName("ACTIVE가 아닌 회원이 쓰는 닉네임으로 수정해도 NICKNAME_DUPLICATED로 거부된다")
+        void updateMember_duplicateNicknameOfNonActiveMember(MemberStatus status) {
+            // given
+            saveMemberWithNickname("takenuser", status);
+
+            MemberReqDTO.UpdateMemberDTO dto = MemberReqDTO.UpdateMemberDTO.builder()
+                    .nickname("takenuser")
+                    .build();
+
+            // when & then
+            assertThatThrownBy(() -> memberCommandService.updateMember(testMember, dto))
+                    .isInstanceOf(MemberException.class)
+                    .satisfies(e -> assertThat(((MemberException) e).getReason())
+                            .isEqualTo(MemberErrorReason.NICKNAME_DUPLICATED));
         }
 
         @Test

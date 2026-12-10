@@ -19,6 +19,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -127,6 +129,27 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
 
             // then
             assertThat(result).isFalse();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
+        @DisplayName("ACTIVE가 아닌 회원이 쓰는 닉네임도 true를 반환한다")
+        void existsByNicknameInAnyStatus_nonActive(MemberStatus status) {
+            // given
+            memberRepository.save(Member.builder()
+                    .clerkId("clerk_non_active")
+                    .name("비활성")
+                    .nickname("nonactive")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .disclosure(true)
+                    .used(status)
+                    .build());
+
+            // when
+            boolean result = memberRepository.existsByNicknameInAnyStatus("nonactive");
+
+            // then
+            assertThat(result).isTrue();
         }
     }
 
