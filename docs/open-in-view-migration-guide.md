@@ -118,6 +118,9 @@ public MemberResDTO.MemberProfileDTO updateMember(Member currentMember, MemberRe
 
 - 동시 수정이 걱정되는 단일 컬럼 변경은 `syncGithubLinkStatus()`처럼 ID 기반 UPDATE 쿼리를 써도 된다.
 - 엔티티 → DTO 변환은 트랜잭션 안(서비스)에서 끝낸다. 트랜잭션 밖(Controller, `@Async` 리스너)에서 LAZY 필드를 읽으려면 fetch join으로 미리 로딩한다.
+- `@CurrentMember` 회원을 수정하는 API를 새로 만들 때는 6장의 방식으로 DB 반영 여부를 확인하는 테스트를 함께 작성한다. 이 규칙들은 문서로만 강제되므로, 재조회를 빠뜨려도 컴파일이나 기존 테스트로는 잡히지 않는다.
+
+> `@CurrentMember`가 엔티티 대신 `id`·`status` 등의 값 객체를 반환하도록 바꿔, DETACHED 엔티티가 서비스로 넘어가지 않게 하는 방안은 #389에서 논의한다.
 
 ---
 
@@ -134,4 +137,6 @@ DETACHED 회원 처리를 검증하려면 `OsivDisabledMemberFlowTest`나 `Membe
 
 1. 앱 기동 로그에서 `spring.jpa.open-in-view is enabled by default` 경고 메시지가 사라졌는지 확인
 2. 프로필 수정, GitHub 레포 동기화, GitHub 연결 상태 조회, 회원 탈퇴 흐름 스모크 테스트
-3. HikariCP 커넥션 모니터링: `hikaricp.connections.active` 지표 확인
+   - 이번 결함은 "200 응답인데 DB 미반영" 형태라 응답 코드만으로는 놓칠 수 있다. 수정 요청 뒤 GET으로 다시 조회해 반영 여부까지 확인한다.
+3. 머지 후 며칠간 dev 로그에서 `LazyInitializationException` 발생 여부 확인
+   - 코드 검토로 수정이 필요 없다고 판단한 경로(4장)는 스모크 테스트 대상에 없으므로 로그로 확인한다.
