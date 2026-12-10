@@ -132,7 +132,7 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
         }
 
         @ParameterizedTest
-        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL", "DELETED"})
         @DisplayName("ACTIVE가 아닌 회원이 쓰는 닉네임도 true를 반환한다")
         void existsByNicknameInAnyStatus_nonActive(MemberStatus status) {
             // given

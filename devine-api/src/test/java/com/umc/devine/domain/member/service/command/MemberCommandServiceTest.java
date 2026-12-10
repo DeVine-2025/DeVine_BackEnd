@@ -329,7 +329,7 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
         }
 
         @ParameterizedTest
-        @EnumSource(value = MemberStatus.class, names = {"ACTIVE", "INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
+        @EnumSource(value = MemberStatus.class, names = {"ACTIVE", "INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL", "DELETED"})
         @DisplayName("다른 회원이 쓰는 닉네임으로 가입하면 회원 상태와 무관하게 NICKNAME_DUPLICATED로 거부된다")
         void signup_duplicateNickname(MemberStatus status) {
             // given
@@ -470,7 +470,7 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
         }
 
         @ParameterizedTest
-        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL", "DELETED"})
         @DisplayName("ACTIVE가 아닌 회원이 쓰는 닉네임으로 수정해도 NICKNAME_DUPLICATED로 거부된다")
         void updateMember_duplicateNicknameOfNonActiveMember(MemberStatus status) {
             // given
