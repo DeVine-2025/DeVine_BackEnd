@@ -294,6 +294,40 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
         }
 
         @Test
+        @DisplayName("탈퇴로 익명화된 회원이 쓰던 닉네임으로는 가입할 수 있다")
+        void signup_nicknameOfWithdrawnMember() {
+            // given
+            Member withdrawn = saveMemberWithNickname("takenuser", MemberStatus.PENDING_WITHDRAWAL);
+            withdrawn.anonymizeForWithdrawal();
+            memberRepository.flush();
+
+            ClerkPrincipal principal = new ClerkPrincipal(
+                    "clerk_new_user_reuse",
+                    "reuse@example.com",
+                    "새사용자",
+                    null
+            );
+
+            MemberReqDTO.SignupDTO dto = MemberReqDTO.SignupDTO.builder()
+                    .agreements(allRequiredTerms.stream()
+                            .map(t -> MemberReqDTO.AgreementDTO.builder()
+                                    .termsId(t.getId())
+                                    .agreed(true)
+                                    .build())
+                            .toList())
+                    .nickname("takenuser")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .categoryIds(List.of(testCategory.getId()))
+                    .build();
+
+            // when
+            MemberResDTO.SignupResultDTO result = memberCommandService.signup(principal, dto);
+
+            // then
+            assertThat(result.nickname()).isEqualTo("takenuser");
+        }
+
+        @Test
         @DisplayName("필수 약관 미동의 시 예외 발생")
         void signup_requiredTermsNotAgreed() {
             // given
