@@ -1,6 +1,8 @@
 package com.umc.devine.domain.member.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.umc.devine.domain.auth.exception.AuthException;
+import com.umc.devine.domain.auth.exception.code.AuthErrorReason;
 import com.umc.devine.domain.category.enums.CategoryGenre;
 import com.umc.devine.domain.category.repository.MemberCategoryRepository;
 import com.umc.devine.domain.member.dto.MemberReqDTO;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -42,6 +45,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -198,12 +202,12 @@ class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
     @Test
     @DisplayName("GitHub 레포 동기화 중 커밋된 다른 회원 정보 수정을 덮어쓰지 않는다")
     void syncGitRepos_doesNotOverwriteConcurrentMemberUpdate() throws Exception {
-        given(gitHubService.getUserInfo(CLERK_ID)).willReturn(Map.of("login", "osiv-octocat"));
-        given(gitHubService.getContributedRepositories(CLERK_ID)).willAnswer(inv -> {
-            // 외부 API 응답을 기다리는 동안 다른 요청이 비공개로 바꾸고 커밋한 상황
+        given(gitHubService.getUserInfo(CLERK_ID)).willAnswer(inv -> {
+            // 회원을 읽은 뒤 username을 저장하기 전, 외부 API 응답을 기다리는 동안 다른 요청이 비공개로 바꾸고 커밋한 상황
             jdbcTemplate.update("UPDATE member SET disclosure = false WHERE member_id = ?", memberId);
-            return List.of();
+            return Map.of("login", "osiv-octocat");
         });
+        given(gitHubService.getContributedRepositories(CLERK_ID)).willReturn(List.of());
 
         mockMvc.perform(post("/api/v1/members/me/git-repos")
                         .with(authentication(auth)))
@@ -225,7 +229,26 @@ class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
 
         mockMvc.perform(post("/api/v1/members/me/git-repos")
                         .with(authentication(auth)))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().isInternalServerError())
+                .andExpect(result -> assertThat(result.getResolvedException())
+                        .isInstanceOf(DataIntegrityViolationException.class));
+
+        Member saved = memberRepository.findById(memberId).orElseThrow();
+        assertThat(saved.getGithubUsername()).isEqualTo("osiv-octocat");
+        assertThat(gitRepoUrlRepository.findAllByMember(saved)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("GitHub 레포 동기화 시 레포 조회가 실패하면 502로 응답하고 조회한 githubUsername은 DB에 남는다")
+    void syncGitRepos_keepsGithubUsernameWhenRepoFetchFails() throws Exception {
+        given(gitHubService.getUserInfo(CLERK_ID)).willReturn(Map.of("login", "osiv-octocat"));
+        given(gitHubService.getContributedRepositories(CLERK_ID))
+                .willThrow(new AuthException(AuthErrorReason.GITHUB_API_ERROR));
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos")
+                        .with(authentication(auth)))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("AUTH502_2"));
 
         Member saved = memberRepository.findById(memberId).orElseThrow();
         assertThat(saved.getGithubUsername()).isEqualTo("osiv-octocat");
