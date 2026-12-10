@@ -232,6 +232,74 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
                     .isInstanceOf(MemberException.class);
         }
 
+        @ParameterizedTest
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
+        @DisplayName("ACTIVE가 아닌 회원이 새 닉네임으로 가입을 요청해도 ALREADY_REGISTERED로 거부된다")
+        void signup_alreadyRegisteredNonActiveMember(MemberStatus status) {
+            // given
+            Member existing = saveMemberWithNickname("existinguser", status);
+
+            ClerkPrincipal principal = new ClerkPrincipal(
+                    existing.getClerkId(),
+                    "existing@example.com",
+                    "기존사용자",
+                    null
+            );
+
+            MemberReqDTO.SignupDTO dto = MemberReqDTO.SignupDTO.builder()
+                    .agreements(allRequiredTerms.stream()
+                            .map(t -> MemberReqDTO.AgreementDTO.builder()
+                                    .termsId(t.getId())
+                                    .agreed(true)
+                                    .build())
+                            .toList())
+                    .nickname("brandnewuser")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .categoryIds(List.of(testCategory.getId()))
+                    .build();
+
+            // when & then
+            assertThatThrownBy(() -> memberCommandService.signup(principal, dto))
+                    .isInstanceOf(MemberException.class)
+                    .satisfies(e -> assertThat(((MemberException) e).getReason())
+                            .isEqualTo(MemberErrorReason.ALREADY_REGISTERED));
+        }
+
+        @Test
+        @DisplayName("탈퇴로 익명화된 회원의 Clerk 계정으로는 다시 가입할 수 있다")
+        void signup_clerkIdOfWithdrawnMember() {
+            // given
+            Member withdrawn = saveMemberWithNickname("leaver", MemberStatus.PENDING_WITHDRAWAL);
+            String clerkId = withdrawn.getClerkId();
+            withdrawn.anonymizeForWithdrawal();
+            memberRepository.flush();
+
+            ClerkPrincipal principal = new ClerkPrincipal(
+                    clerkId,
+                    "leaver@example.com",
+                    "재가입",
+                    null
+            );
+
+            MemberReqDTO.SignupDTO dto = MemberReqDTO.SignupDTO.builder()
+                    .agreements(allRequiredTerms.stream()
+                            .map(t -> MemberReqDTO.AgreementDTO.builder()
+                                    .termsId(t.getId())
+                                    .agreed(true)
+                                    .build())
+                            .toList())
+                    .nickname("rejoiner")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .categoryIds(List.of(testCategory.getId()))
+                    .build();
+
+            // when
+            MemberResDTO.SignupResultDTO result = memberCommandService.signup(principal, dto);
+
+            // then
+            assertThat(result.nickname()).isEqualTo("rejoiner");
+        }
+
         @Test
         @DisplayName("기 가입 회원의 경우 예외 발생")
         void signup_alreadyRegistered() {

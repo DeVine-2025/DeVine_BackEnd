@@ -286,6 +286,27 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
             assertThat(result).isFalse();
         }
 
+        @ParameterizedTest
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
+        @DisplayName("ACTIVE가 아닌 회원의 ClerkId도 true를 반환한다")
+        void existsByClerkIdInAnyStatus_nonActive(MemberStatus status) {
+            // given
+            memberRepository.save(Member.builder()
+                    .clerkId("clerk_non_active")
+                    .name("비활성")
+                    .nickname("nonactive")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .disclosure(true)
+                    .used(status)
+                    .build());
+
+            // when
+            boolean result = memberRepository.existsByClerkIdInAnyStatus("clerk_non_active");
+
+            // then
+            assertThat(result).isTrue();
+        }
+
         @Test
         @DisplayName("탈퇴로 익명화된 회원의 ClerkId는 false를 반환한다")
         void existsByClerkIdInAnyStatus_withdrawnMember() {
