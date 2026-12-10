@@ -518,8 +518,8 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
             assertThat(testMember.getUsed()).isEqualTo(MemberStatus.DELETED);
             
             // 리포지토리 조회 시에도 반영되었는지 확인
-            boolean exists = memberRepository.existsByNickname("testuser");
-            assertThat(exists).isFalse(); // 리포지토리 쿼리에 used='ACTIVE' 조건이 있으므로 false여야 함
+            // 리포지토리 쿼리에 used='ACTIVE' 조건이 있으므로 조회되지 않아야 함
+            assertThat(memberRepository.findByNickname("testuser")).isEmpty();
         }
     }
 

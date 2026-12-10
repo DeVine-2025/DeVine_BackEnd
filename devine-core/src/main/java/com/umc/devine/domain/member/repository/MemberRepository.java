@@ -33,8 +33,9 @@ public interface MemberRepository extends JpaRepository<Member, Long>, MemberQue
     @Query("SELECT m FROM Member m WHERE m.nickname = :nickname")
     Optional<Member> findByNicknameIncludingInactive(@Param("nickname") String nickname);
 
-    @Query("SELECT COUNT(m) > 0 FROM Member m WHERE m.nickname = :nickname AND m.used = 'ACTIVE'")
-    boolean existsByNickname(@Param("nickname") String nickname);
+    /** 닉네임 중복 검사용. uk_member_nickname이 모든 상태에 적용되므로 상태로 거르지 않는다. */
+    @Query("SELECT COUNT(m) > 0 FROM Member m WHERE m.nickname = :nickname")
+    boolean existsByNicknameInAnyStatus(@Param("nickname") String nickname);
 
     @Query("SELECT DISTINCT m FROM Member m " +
            "WHERE m.disclosure = true " +

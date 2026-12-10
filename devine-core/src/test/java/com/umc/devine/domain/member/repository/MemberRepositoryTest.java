@@ -106,14 +106,14 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
     }
 
     @Nested
-    @DisplayName("existsByNickname")
-    class ExistsByNicknameTest {
+    @DisplayName("existsByNicknameInAnyStatus")
+    class ExistsByNicknameInAnyStatusTest {
 
         @Test
         @DisplayName("존재하는 닉네임이면 true를 반환한다")
-        void existsByNickname_true() {
+        void existsByNicknameInAnyStatus_true() {
             // when
-            boolean result = memberRepository.existsByNickname("testuser");
+            boolean result = memberRepository.existsByNicknameInAnyStatus("testuser");
 
             // then
             assertThat(result).isTrue();
@@ -121,9 +121,9 @@ class MemberRepositoryTest extends CoreIntegrationTestSupport {
 
         @Test
         @DisplayName("존재하지 않는 닉네임이면 false를 반환한다")
-        void existsByNickname_false() {
+        void existsByNicknameInAnyStatus_false() {
             // when
-            boolean result = memberRepository.existsByNickname("nonexistent");
+            boolean result = memberRepository.existsByNicknameInAnyStatus("nonexistent");
 
             // then
             assertThat(result).isFalse();

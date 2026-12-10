@@ -50,6 +50,8 @@ import com.umc.devine.domain.ticket.service.command.ReportCreditCommandService;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -72,6 +74,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional
 public class MemberCommandServiceImpl implements MemberCommandService {
+
+    private static final String MEMBER_NICKNAME_UNIQUE_CONSTRAINT = "uk_member_nickname";
 
     private final MemberRepository memberRepository;
     private final MemberCategoryRepository memberCategoryRepository;
@@ -104,6 +108,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
                 .ifPresent(hash -> {
                     throw new MemberException(MemberErrorReason.RESTRICTED_FROM_SIGNUP);
                 });
+
+        validateNicknameNotTaken(dto.nickname());
 
         // 2. 프로필 이미지 검증 (선택사항)
         validateProfileImage(dto.imageUrl());
@@ -143,7 +149,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
         // 6. Member 생성 및 저장
         Member member = MemberConverter.toMember(dto, principal);
-        memberRepository.save(member);
+        saveWithNicknameUniqueCheck(member);
 
         // 7. 약관 동의 저장
         List<MemberAgreement> agreements = MemberConverter.toMemberAgreements(member, allTerms, dto.agreements());
@@ -181,10 +187,9 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     public MemberResDTO.MemberProfileDTO updateMember(Member member, MemberReqDTO.UpdateMemberDTO dto) {
 
         // 닉네임 중복 검증
-        if (dto.nickname() != null && !dto.nickname().equals(member.getNickname())) {
-            if (memberRepository.existsByNickname(dto.nickname())) {
-                throw new MemberException(MemberErrorReason.NICKNAME_DUPLICATED);
-            }
+        boolean nicknameChanged = dto.nickname() != null && !dto.nickname().equals(member.getNickname());
+        if (nicknameChanged) {
+            validateNicknameNotTaken(dto.nickname());
         }
 
         // 프로필 이미지 검증
@@ -198,6 +203,11 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         java.util.Optional.ofNullable(dto.mainType()).ifPresent(member::updateMainType);
         java.util.Optional.ofNullable(dto.disclosure()).ifPresent(member::updateDisclosure);
         java.util.Optional.ofNullable(dto.proposalAlarm()).ifPresent(member::updateProposalAlarm);
+
+        // 닉네임 UPDATE를 여기서 실행해 유니크 위반을 메서드 안에서 잡는다. 커밋 시점까지 미루면 변환할 수 없다.
+        if (nicknameChanged) {
+            saveWithNicknameUniqueCheck(member);
+        }
 
         // 카테고리 업데이트 (orphanRemoval + flush로 DELETE 후 INSERT 보장)
         if (dto.domains() != null) {
@@ -383,6 +393,31 @@ public class MemberCommandServiceImpl implements MemberCommandService {
                 .collect(Collectors.toList());
 
         return PagedResponse.of(repoPage, repoDTOs);
+    }
+
+    // 탈퇴 전까지는 정지·탈퇴 대기 회원도 닉네임을 유지하므로 DB 제약과 같이 상태와 무관하게 확인한다.
+    private void validateNicknameNotTaken(String nickname) {
+        if (memberRepository.existsByNicknameInAnyStatus(nickname)) {
+            throw new MemberException(MemberErrorReason.NICKNAME_DUPLICATED);
+        }
+    }
+
+    // 같은 닉네임으로 동시에 요청하면 둘 다 사전 검사를 통과할 수 있다. 이때 uk_member_nickname에 걸린 쪽도 사전 검사와 같은 400으로 응답한다.
+    // 다른 제약 위반은 닉네임 중복이 아니므로 그대로 던진다.
+    private void saveWithNicknameUniqueCheck(Member member) {
+        try {
+            memberRepository.saveAndFlush(member);
+        } catch (DataIntegrityViolationException e) {
+            if (!isDuplicateNickname(e)) {
+                throw e;
+            }
+            throw new MemberException(MemberErrorReason.NICKNAME_DUPLICATED);
+        }
+    }
+
+    private boolean isDuplicateNickname(DataIntegrityViolationException e) {
+        return e.getCause() instanceof ConstraintViolationException violation
+                && MEMBER_NICKNAME_UNIQUE_CONSTRAINT.equalsIgnoreCase(violation.getConstraintName());
     }
 
     private void validateProfileImage(String imageUrl) {
