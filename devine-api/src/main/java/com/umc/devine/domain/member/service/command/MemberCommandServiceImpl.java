@@ -99,7 +99,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
     @Override
     public MemberResDTO.SignupResultDTO signup(ClerkPrincipal principal, MemberReqDTO.SignupDTO dto) {
-        // 1. 이미 가입된 회원인지 확인. 정지·탈퇴 대기 회원도 clerkId를 유지하므로 DB 제약과 같이 상태와 무관하게 확인한다.
+        // 1. 이미 가입된 회원인지 확인. 정지·탈퇴 대기·강제탈퇴 확정 회원도 clerkId를 유지하므로 DB 제약과 같이 상태와 무관하게 확인한다.
         if (memberRepository.existsByClerkIdInAnyStatus(principal.getClerkId())) {
             throw new MemberException(MemberErrorReason.ALREADY_REGISTERED);
         }
@@ -413,9 +413,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         try {
             memberRepository.saveAndFlush(member);
         } catch (DataIntegrityViolationException e) {
-            throw findDuplicateReason(e)
-                    .<RuntimeException>map(MemberException::new)
-                    .orElse(e);
+            MemberErrorReason reason = findDuplicateReason(e).orElseThrow(() -> e);
+            throw new MemberException(reason);
         }
     }
 
