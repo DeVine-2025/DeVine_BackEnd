@@ -23,6 +23,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 
@@ -31,6 +32,8 @@ import java.util.Objects;
 @RequiredArgsConstructor
 @Transactional
 public class ReportCommandServiceImpl implements ReportCommandService {
+
+    private static final String PENDING_TIMEOUT_MESSAGE = "리포트 생성 결과를 제한 시간 안에 받지 못했습니다.";
 
     private final DevReportRepository devReportRepository;
     private final GitRepoUrlRepository gitRepoUrlRepository;
@@ -187,6 +190,35 @@ public class ReportCommandServiceImpl implements ReportCommandService {
         }
 
         publishReportNotificationEvent(memberId, mainReportId, gitUrl, false);
+    }
+
+    @Override
+    public void expireStalePendingReport(Long mainReportId, LocalDateTime createdBefore) {
+        DevReport mainReport = devReportRepository.findByIdWithMember(mainReportId).orElse(null);
+        if (mainReport == null) {
+            return;
+        }
+        GitRepoUrl gitRepoUrl = mainReport.getGitRepoUrl();
+        Member member = gitRepoUrl.getMember();
+
+        // 진행 중인 리포트만 실패로 바꾼다. 콜백이 먼저 끝냈으면 0건이고 환불·알림을 하지 않는다.
+        int expired = devReportRepository.failPendingByGitRepoUrlIdCreatedBefore(
+                gitRepoUrl.getId(), createdBefore, PENDING_TIMEOUT_MESSAGE);
+        if (expired == 0) {
+            log.info("이미 종결된 리포트 - 정리 생략, mainReportId: {}", mainReportId);
+            return;
+        }
+
+        log.warn("콜백 미수신 리포트 실패 처리 - mainReportId: {}, gitRepoId: {}, count: {}",
+                mainReportId, gitRepoUrl.getId(), expired);
+
+        if (member.isWithdrawn()) {
+            log.warn("탈퇴한 회원의 정체 리포트 - 생성권 미반환, 알림 생략, mainReportId: {}", mainReportId);
+            return;
+        }
+
+        reportCreditCommandService.refundCreditInCurrentTransaction(member);
+        publishReportNotificationEvent(member.getId(), mainReportId, gitRepoUrl.getGitUrl(), false);
     }
 
     private void publishReportNotificationEvent(Long receiverId, Long reportId, String gitUrl, boolean success) {

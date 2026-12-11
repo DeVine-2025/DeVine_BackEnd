@@ -14,6 +14,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -51,6 +52,19 @@ public interface DevReportRepository extends JpaRepository<DevReport, Long> {
     @Modifying(clearAutomatically = true)
     @Query("DELETE FROM DevReport r WHERE r.id IN :ids AND r.completedAt IS NULL AND r.errorMessage IS NULL")
     int deleteInProgressByIdIn(@Param("ids") List<Long> ids);
+
+    @Query("SELECT r.id FROM DevReport r " +
+            "WHERE r.reportType = com.umc.devine.domain.report.enums.ReportType.MAIN " +
+            "AND r.completedAt IS NULL AND r.errorMessage IS NULL AND r.createdAt < :createdBefore")
+    List<Long> findPendingMainReportIdsCreatedBefore(@Param("createdBefore") LocalDateTime createdBefore);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE DevReport r SET r.errorMessage = :errorMessage " +
+            "WHERE r.gitRepoUrl.id = :gitRepoId " +
+            "AND r.completedAt IS NULL AND r.errorMessage IS NULL AND r.createdAt < :createdBefore")
+    int failPendingByGitRepoUrlIdCreatedBefore(@Param("gitRepoId") Long gitRepoId,
+                                               @Param("createdBefore") LocalDateTime createdBefore,
+                                               @Param("errorMessage") String errorMessage);
 
 
     /**
