@@ -24,9 +24,11 @@ public class NotificationQueryServiceImpl implements NotificationQueryService {
             Boolean unreadOnly,
             Pageable pageable
     ) {
+        // 목록은 최신순 고정이다. 요청의 sort를 쿼리에 넘기면 엔티티에 없는 필드에서 쿼리 해석이 실패한다.
+        Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
         Slice<Notification> notifications = unreadOnly
-                ? notificationRepository.findUnreadByReceiverId(memberId, pageable)
-                : notificationRepository.findAllByReceiverId(memberId, pageable);
+                ? notificationRepository.findUnreadByReceiverId(memberId, unsorted)
+                : notificationRepository.findAllByReceiverId(memberId, unsorted);
 
         return NotificationConverter.toNotificationList(notifications, pageable.getPageNumber());
     }

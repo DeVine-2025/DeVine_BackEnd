@@ -26,6 +26,7 @@ import com.umc.devine.domain.project.repository.ProjectRepository;
 import com.umc.devine.global.dto.PagedResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,7 +54,7 @@ public class MatchingQueryServiceImpl implements MatchingQueryService {
     @Override
     public MatchingResDTO.DevelopersRes getDevelopers(Member pm, MatchingType type, Pageable pageable) {
         Page<Matching> matchingPage = matchingRepository.findByProjectOwnerAndMatchingType(
-                pm, type, MatchingStatus.CANCELLED, pageable
+                pm, type, MatchingStatus.CANCELLED, withoutSort(pageable)
         );
 
         Set<Long> excluded = Set.copyOf(blockRepository.findExcludedMemberIds(pm.getId()));
@@ -94,7 +95,7 @@ public class MatchingQueryServiceImpl implements MatchingQueryService {
     @Override
     public MatchingResDTO.ProjectsRes getProjects(Member developer, MatchingType type, Pageable pageable) {
         Page<Matching> matchingPage = matchingRepository.findByMemberAndMatchingType(
-                developer, type, MatchingStatus.CANCELLED, pageable
+                developer, type, MatchingStatus.CANCELLED, withoutSort(pageable)
         );
 
         Set<Long> excluded = Set.copyOf(blockRepository.findExcludedMemberIds(developer.getId()));
@@ -168,5 +169,10 @@ public class MatchingQueryServiceImpl implements MatchingQueryService {
         return matchingOpt
                 .map(MatchingConverter::toMatchingStatusRes)
                 .orElse(MatchingResDTO.MatchingStatusRes.notFound(projectId));
+    }
+
+    // 목록은 최신순 고정이다. 요청의 sort를 쿼리에 넘기면 엔티티에 없는 필드에서 쿼리 해석이 실패한다.
+    private Pageable withoutSort(Pageable pageable) {
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
     }
 }
