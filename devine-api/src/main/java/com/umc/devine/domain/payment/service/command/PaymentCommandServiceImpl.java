@@ -37,6 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -59,11 +60,28 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
 
     @Override
     public PaymentResDTO.PaymentDTO completePayment(PaymentReqDTO.CompletePaymentDTO request, Member member) {
-        // 1. 멱등성 체크
+        // 1. 멱등성 체크 (웹훅이 먼저 처리한 본인 결제는 기존 결과를 반환)
+        Optional<PaymentResDTO.PaymentDTO> processed = findProcessedPayment(request.paymentId(), member);
+        if (processed.isPresent()) {
+            return processed.get();
+        }
         if (paymentRepository.existsByPortonePaymentId(request.paymentId())) {
             throw new PaymentException(PaymentErrorReason.ALREADY_PROCESSED_PAYMENT);
         }
 
+        try {
+            return processPayment(request, member);
+        } catch (PaymentException | CouponException e) {
+            return findProcessedPayment(request.paymentId(), member).orElseThrow(() -> e);
+        }
+    }
+
+    private Optional<PaymentResDTO.PaymentDTO> findProcessedPayment(String portonePaymentId, Member member) {
+        return paymentRepository.findByPortonePaymentIdAndMemberWithTransactions(portonePaymentId, member)
+                .map(PaymentConverter::toPaymentDTO);
+    }
+
+    private PaymentResDTO.PaymentDTO processPayment(PaymentReqDTO.CompletePaymentDTO request, Member member) {
         // 2. 중복 상품 검증
         long distinctCount = request.items().stream()
                 .map(PaymentReqDTO.TicketPurchaseItem::ticketProductId)
