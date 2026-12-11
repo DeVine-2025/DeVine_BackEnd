@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 
@@ -15,6 +16,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -77,5 +79,35 @@ class GeneralExceptionAdviceIntegrationTest extends ControllerIntegrationTestSup
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("COMMON404_1"))
                 .andExpect(jsonPath("$.result").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("JSON 본문 API에 지원하지 않는 Content-Type을 보내면 415와 지원 Content-Type을 응답한다")
+    void mediaTypeNotSupported() throws Exception {
+        mockMvc.perform(post("/api/v1/members/signup")
+                        .with(authentication(auth))
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("{}"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.isSuccess").value(false))
+                .andExpect(jsonPath("$.code").value("COMMON415_1"))
+                .andExpect(jsonPath("$.result", containsString("지원 Content-Type: ")))
+                .andExpect(jsonPath("$.result", containsString("application/json")))
+                .andExpect(content().string(not(containsString("com.umc.devine"))))
+                .andExpect(content().string(not(containsString("org.springframework"))));
+    }
+
+    @Test
+    @DisplayName("인증 없이 호출되는 결제 웹훅에 필수 헤더가 없으면 400과 누락된 헤더 이름을 응답한다")
+    void missingRequestHeader() throws Exception {
+        mockMvc.perform(post("/api/v1/payments/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.isSuccess").value(false))
+                .andExpect(jsonPath("$.code").value("COMMON400_1"))
+                .andExpect(jsonPath("$.result").value("필수 요청 헤더 'Webhook-Id'이(가) 없습니다."))
+                .andExpect(content().string(not(containsString("com.umc.devine"))))
+                .andExpect(content().string(not(containsString("org.springframework"))));
     }
 }
