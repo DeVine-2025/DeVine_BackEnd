@@ -65,6 +65,9 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
 
         Target target = resolveTarget(complainant, request);
 
+        if (request.targetType() == ComplaintTargetType.DEVELOPER) {
+            lockComplainant(complainant);
+        }
         validateNotDuplicated(complainant, request.targetType(), target);
         validateDailyLimit(complainant, request.targetType(), target);
 
@@ -168,6 +171,15 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
             throw new ComplaintException(ComplaintErrorReason.SELF_COMPLAINT);
         }
         return new Target(sender, message.getId(), ComplaintTargetReader.CHAT_MESSAGE_NAME, sender.getNickname());
+    }
+
+    /**
+     * 회원 신고는 target_id가 null이라 uk_complaint_complainant_target이 적용되지 않는다.
+     * 같은 회원을 동시에 신고한 두 요청이 모두 중복 검사를 통과해 진행 중 신고가 두 건 저장되지 않도록,
+     * 신고자 행을 잠가 같은 신고자의 회원 신고를 직렬화한다. 늦은 요청은 앞선 요청이 커밋된 뒤에 중복 검사를 한다.
+     */
+    private void lockComplainant(Member complainant) {
+        memberRepository.findByIdForUpdate(complainant.getId());
     }
 
     private void validateNotDuplicated(Member complainant, ComplaintTargetType targetType, Target target) {
