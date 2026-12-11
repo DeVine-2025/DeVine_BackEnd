@@ -202,7 +202,7 @@ class ComplaintCreateConcurrencyTest extends IntegrationTestSupport {
     @DisplayName("같은 회원을 동시에 두 번 신고하면 진행 중 신고는 한 건만 저장되고 나머지는 409(DUPLICATE_RESPONDENT)로 거부된다")
     void createDeveloper_concurrently_onlyOneSavedAndOtherIsDuplicate() throws Exception {
         // 회원 신고는 target_id가 null이라 유일 인덱스가 막아 주지 않는다.
-        // 먼저 중복 검사를 마친 요청은 다른 요청이 중복 검사까지 마치거나(직렬화 없음) 락에서 대기할 때까지(직렬화 있음) 저장을 미룬다.
+        // 먼저 중복 검사를 마친 요청은 다른 요청이 중복 검사까지 마치거나(직렬화 없음) 이 요청이 쥔 락에서 대기할 때까지(직렬화 있음) 저장을 미룬다.
         // 직렬화가 없으면 두 요청이 모두 '중복 아님'을 본 채 저장하고, 있으면 늦은 요청은 앞선 요청이 커밋된 뒤에 검사한다.
         // 중복 검사 자체는 실제 저장소 쿼리로 한다.
         CountDownLatch bothChecked = new CountDownLatch(2);
@@ -256,20 +256,24 @@ class ComplaintCreateConcurrencyTest extends IntegrationTestSupport {
                 .build());
     }
 
-    /** 다른 요청이 중복 검사를 마치거나 행 락에서 대기할 때까지 기다린다. 제한 시간 안에 어느 쪽도 아니면 false. */
+    /** 다른 요청이 중복 검사를 마치거나 이 요청이 쥔 락에서 대기할 때까지 기다린다. 제한 시간 안에 어느 쪽도 아니면 false. */
     private boolean awaitOtherCheckedOrBlocked(CountDownLatch bothChecked) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (System.nanoTime() < deadline) {
-            if (bothChecked.await(50, TimeUnit.MILLISECONDS) || isAnyRequestWaitingForRowLock()) {
+            if (bothChecked.await(50, TimeUnit.MILLISECONDS) || isAnotherSessionBlockedByThisRequest()) {
                 return true;
             }
         }
         return false;
     }
 
-    private boolean isAnyRequestWaitingForRowLock() {
+    /**
+     * 신고 트랜잭션 안(중복 검사 스텁)에서 부르므로 조회는 그 트랜잭션의 커넥션으로 나간다.
+     * 인스턴스 전체의 락 대기가 아니라 이 요청의 세션이 막고 있는 세션만 보므로, 무관한 트랜잭션의 락 대기에는 반응하지 않는다.
+     */
+    private boolean isAnotherSessionBlockedByThisRequest() {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple'))",
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE pg_backend_pid() = ANY (pg_blocking_pids(a.pid)))",
                 Boolean.class));
     }
 
