@@ -30,9 +30,9 @@ public class WithdrawalRefundPlanner {
     private final MemberReportCreditRepository memberReportCreditRepository;
 
     public CreditRefundCalculator.Result plan(Member member, LocalDateTime now) {
-        int remaining = memberReportCreditRepository.findByMember(member)
-                .map(MemberReportCredit::getRemainingCount)
-                .orElse(0);
+        Optional<MemberReportCredit> credit = memberReportCreditRepository.findByMember(member);
+        int paidCredits = credit.map(MemberReportCredit::getPaidCount).orElse(0);
+        int freeCredits = credit.map(MemberReportCredit::getFreeCount).orElse(0);
 
         List<Payment> payments = paymentRepository.findAllByMemberWithTransactions(member);
         Map<Long, List<PaymentRefund>> refundsByPayment = payments.isEmpty()
@@ -47,7 +47,7 @@ public class WithdrawalRefundPlanner {
                     .ifPresent(purchases::add);
         }
 
-        return CreditRefundCalculator.calculate(remaining, purchases, now);
+        return CreditRefundCalculator.calculate(paidCredits, purchases, now).plusFreeCredits(freeCredits);
     }
 
     private Optional<CreditRefundCalculator.Purchase> toPurchase(Payment payment, List<PaymentRefund> refunds) {
