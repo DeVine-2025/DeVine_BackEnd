@@ -110,6 +110,38 @@ class ReportPendingRecoverySchedulerTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("기준 시각이 MAIN과 DETAIL 생성 시각 사이에 걸려도 두 리포트를 함께 정리한다")
+    void expiresDetailCreatedJustAfterThreshold() {
+        LocalDateTime createdBefore = minutesAgo(30);
+        DevReport main = savePendingReport(testGitRepoUrl, ReportType.MAIN, createdBefore.minusSeconds(1));
+        DevReport detail = savePendingReport(testGitRepoUrl, ReportType.DETAIL, createdBefore.plusSeconds(1));
+
+        reportCommandService.expireStalePendingReport(main.getId(), createdBefore);
+
+        assertFailed(main);
+        assertFailed(detail);
+        assertThat(remainingCredit(testMember)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("오류 메시지 없는 실패 콜백 뒤에 정리가 돌아도 생성권은 한 번만 돌아온다")
+    void failedCallbackWithoutMessageIsRefundedOnce() {
+        DevReport main = savePendingReport(testGitRepoUrl, ReportType.MAIN, minutesAgo(31));
+        DevReport detail = savePendingReport(testGitRepoUrl, ReportType.DETAIL, minutesAgo(31));
+        reportCommandService.processCallback(ReportReqDTO.CallbackReq.builder()
+                .mainReportId(main.getId())
+                .detailReportId(detail.getId())
+                .status(ReportReqDTO.CallbackStatus.FAILED)
+                .build());
+
+        scheduler.expireStalePendingReports();
+
+        assertFailed(main);
+        assertFailed(detail);
+        assertThat(remainingCredit(testMember)).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("기준 시간이 지나지 않은 진행 중 리포트는 건드리지 않는다")
     void ignoresFreshPendingReports() {
         DevReport main = savePendingReport(testGitRepoUrl, ReportType.MAIN, minutesAgo(29));

@@ -19,6 +19,8 @@ import java.time.LocalDateTime;
 @Table(name = "dev_report")
 public class DevReport extends BaseEntity {
 
+    private static final String DEFAULT_FAILURE_MESSAGE = "리포트 생성에 실패했습니다.";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "dev_report_id")
@@ -55,14 +57,19 @@ public class DevReport extends BaseEntity {
         this.errorMessage = errorMessage;
     }
 
+    public boolean isInProgress() {
+        return this.completedAt == null && this.errorMessage == null;
+    }
+
     public void completeReport(String content) {
         this.content = content;
         this.completedAt = LocalDateTime.now();
         this.errorMessage = null;
     }
 
+    // errorMessage가 null이면 진행 중과 구별되지 않아 재환불·중복 생성 차단이 일어난다.
     public void failReport(String errorMessage) {
-        this.errorMessage = errorMessage;
+        this.errorMessage = (errorMessage == null || errorMessage.isBlank()) ? DEFAULT_FAILURE_MESSAGE : errorMessage;
         this.completedAt = null;
     }
 }

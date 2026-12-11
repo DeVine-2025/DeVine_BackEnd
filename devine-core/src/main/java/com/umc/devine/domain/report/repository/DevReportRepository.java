@@ -60,11 +60,8 @@ public interface DevReportRepository extends JpaRepository<DevReport, Long> {
 
     @Modifying(clearAutomatically = true)
     @Query("UPDATE DevReport r SET r.errorMessage = :errorMessage " +
-            "WHERE r.gitRepoUrl.id = :gitRepoId " +
-            "AND r.completedAt IS NULL AND r.errorMessage IS NULL AND r.createdAt < :createdBefore")
-    int failPendingByGitRepoUrlIdCreatedBefore(@Param("gitRepoId") Long gitRepoId,
-                                               @Param("createdBefore") LocalDateTime createdBefore,
-                                               @Param("errorMessage") String errorMessage);
+            "WHERE r.gitRepoUrl.id = :gitRepoId AND r.completedAt IS NULL AND r.errorMessage IS NULL")
+    int failPendingByGitRepoUrlId(@Param("gitRepoId") Long gitRepoId, @Param("errorMessage") String errorMessage);
 
 
     /**

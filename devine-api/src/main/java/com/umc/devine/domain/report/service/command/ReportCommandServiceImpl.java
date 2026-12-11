@@ -194,21 +194,16 @@ public class ReportCommandServiceImpl implements ReportCommandService {
 
     @Override
     public void expireStalePendingReport(Long mainReportId, LocalDateTime createdBefore) {
-        DevReport mainReport = devReportRepository.findByIdWithMember(mainReportId).orElse(null);
-        if (mainReport == null) {
+        DevReport mainReport = devReportRepository.findByIdWithMemberForUpdate(mainReportId).orElse(null);
+        if (mainReport == null || !mainReport.isInProgress() || !mainReport.getCreatedAt().isBefore(createdBefore)) {
+            log.info("이미 종결된 리포트 - 정리 생략, mainReportId: {}", mainReportId);
             return;
         }
         GitRepoUrl gitRepoUrl = mainReport.getGitRepoUrl();
         Member member = gitRepoUrl.getMember();
 
-        // 진행 중인 리포트만 실패로 바꾼다. 콜백이 먼저 끝냈으면 0건이고 환불·알림을 하지 않는다.
-        int expired = devReportRepository.failPendingByGitRepoUrlIdCreatedBefore(
-                gitRepoUrl.getId(), createdBefore, PENDING_TIMEOUT_MESSAGE);
-        if (expired == 0) {
-            log.info("이미 종결된 리포트 - 정리 생략, mainReportId: {}", mainReportId);
-            return;
-        }
-
+        // 잠근 MAIN이 진행 중이면 부분 유니크 인덱스 때문에 같은 레포의 새 요청이 없으므로, 진행 중 DETAIL은 같은 요청의 것이다.
+        int expired = devReportRepository.failPendingByGitRepoUrlId(gitRepoUrl.getId(), PENDING_TIMEOUT_MESSAGE);
         log.warn("콜백 미수신 리포트 실패 처리 - mainReportId: {}, gitRepoId: {}, count: {}",
                 mainReportId, gitRepoUrl.getId(), expired);
 

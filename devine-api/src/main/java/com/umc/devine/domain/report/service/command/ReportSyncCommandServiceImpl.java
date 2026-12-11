@@ -120,10 +120,15 @@ public class ReportSyncCommandServiceImpl implements ReportSyncCommandService {
 
     private ReportResDTO.CreateReportSyncRes completeReports(
             PreparedReports prepared, ReportContents contents, List<String> techstacks) {
-        DevReport mainReport = devReportRepository.findByIdWithMember(prepared.mainReportId())
+        DevReport mainReport = devReportRepository.findByIdWithMemberForUpdate(prepared.mainReportId())
                 .orElseThrow(() -> new ReportException(ReportErrorReason.REPORT_NOT_FOUND));
-        DevReport detailReport = devReportRepository.findById(prepared.detailReportId())
+        DevReport detailReport = devReportRepository.findByIdWithMemberForUpdate(prepared.detailReportId())
                 .orElseThrow(() -> new ReportException(ReportErrorReason.REPORT_NOT_FOUND));
+
+        // 응답을 기다리는 사이 정체 리포트 정리로 실패 처리됐으면 완료하지 않는다.
+        if (!mainReport.isInProgress() || !detailReport.isInProgress()) {
+            throw new ReportException(ReportErrorReason.REPORT_GENERATION_FAILED);
+        }
 
         mainReport.completeReport(contents.main().toString());
         detailReport.completeReport(contents.detail().toString());

@@ -186,6 +186,27 @@ class ReportSyncCommandServiceTransactionTest extends IntegrationTestSupport {
         }
 
         @Test
+        @DisplayName("FastAPI 응답 전에 리포트가 만료되면 늦은 성공 응답으로 완료하지 않는다")
+        void createReportSync_응답전에_만료되면_완료하지_않는다() {
+            given(fastApiSyncReportClient.requestReportGenerationSync(
+                    anyLong(), anyLong(), anyString(), anyString()))
+                    .willAnswer(invocation -> {
+                        jdbcTemplate.update("UPDATE dev_report SET error_message = '만료' WHERE git_repo_id = ?",
+                                testGitRepoUrl.getId());
+                        return successResponse();
+                    });
+
+            assertThatThrownBy(() ->
+                    reportSyncCommandService.createReportSync(testMember.getId(), createRequest()))
+                    .isInstanceOf(ReportException.class);
+
+            assertThat(devReportRepository.findAll())
+                    .hasSize(2)
+                    .allMatch(r -> r.getCompletedAt() == null && "만료".equals(r.getErrorMessage()));
+            assertThat(remainingCredit()).isZero();
+        }
+
+        @Test
         @DisplayName("FastAPI 성공 시 리포트가 완료 상태로 DB에 저장되고 크레딧이 차감된다")
         void createReportSync_성공시_리포트가_완료상태로_DB에_저장된다() {
             // given
