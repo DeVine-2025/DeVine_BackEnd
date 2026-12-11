@@ -15,6 +15,7 @@ import com.umc.devine.domain.report.exception.ReportException;
 import com.umc.devine.domain.report.exception.code.ReportErrorReason;
 import com.umc.devine.domain.report.repository.DevReportRepository;
 import com.umc.devine.domain.techstack.service.command.DevTechstackCommandService;
+import com.umc.devine.domain.ticket.enums.CreditSource;
 import com.umc.devine.domain.ticket.service.command.ReportCreditCommandService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -65,10 +66,10 @@ public class ReportCommandServiceImpl implements ReportCommandService {
         validateReportNotExists(request.gitRepoId());
 
         Member member = gitRepoUrl.getMember();
-        reportCreditCommandService.useCreditAtomic(member);
+        CreditSource creditSource = reportCreditCommandService.useCreditAtomic(member);
 
-        DevReport savedMainReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.MAIN));
-        DevReport savedDetailReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.DETAIL));
+        DevReport savedMainReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.MAIN, creditSource));
+        DevReport savedDetailReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.DETAIL, creditSource));
 
         eventPublisher.publishEvent(ReportCreatedEvent.builder()
                 .mainReportId(savedMainReport.getId())
@@ -149,7 +150,7 @@ public class ReportCommandServiceImpl implements ReportCommandService {
         } catch (Exception e) {
             mainReport.failReport(e.getMessage());
             detailReport.failReport(e.getMessage());
-            reportCreditCommandService.refundCreditInCurrentTransaction(member);
+            reportCreditCommandService.refundCreditInCurrentTransaction(member, mainReport.getCreditSource());
             publishReportNotificationEvent(member.getId(), mainReport.getId(), mainReport.getGitRepoUrl().getGitUrl(), false);
 
             if (e instanceof ReportException re) throw re;
@@ -164,7 +165,7 @@ public class ReportCommandServiceImpl implements ReportCommandService {
                 request.mainReportId(), request.detailReportId(), request.errorMessage());
 
         Member member = mainReport.getGitRepoUrl().getMember();
-        reportCreditCommandService.refundCreditInCurrentTransaction(member);
+        reportCreditCommandService.refundCreditInCurrentTransaction(member, mainReport.getCreditSource());
         publishReportNotificationEvent(member.getId(), mainReport.getId(), mainReport.getGitRepoUrl().getGitUrl(), false);
     }
 
@@ -175,6 +176,7 @@ public class ReportCommandServiceImpl implements ReportCommandService {
 
         // 진행 중인 리포트만 삭제한다. 동시 콜백이 이미 완료/실패로 종결한 경우 0건 삭제되고,
         // 이때는 크레딧 환불·실패 알림을 수행하지 않는다 (리포트가 정상 처리되었을 수 있으므로).
+        CreditSource creditSource = devReportRepository.findCreditSourceById(mainReportId).orElse(null);
         int deleted = devReportRepository.deleteInProgressByIdIn(List.of(mainReportId, detailReportId));
         if (deleted == 0) {
             log.warn("이미 완료/처리된 리포트 - 삭제·환불·알림 생략, mainReportId: {}, detailReportId: {}",
@@ -186,7 +188,7 @@ public class ReportCommandServiceImpl implements ReportCommandService {
         if (member == null) {
             log.error("크레딧 환불 실패 - 회원 없음, memberId: {}, mainReportId: {}", memberId, mainReportId);
         } else {
-            reportCreditCommandService.refundCreditInCurrentTransaction(member);
+            reportCreditCommandService.refundCreditInCurrentTransaction(member, creditSource);
         }
 
         publishReportNotificationEvent(memberId, mainReportId, gitUrl, false);
@@ -212,7 +214,7 @@ public class ReportCommandServiceImpl implements ReportCommandService {
             return;
         }
 
-        reportCreditCommandService.refundCreditInCurrentTransaction(member);
+        reportCreditCommandService.refundCreditInCurrentTransaction(member, mainReport.getCreditSource());
         publishReportNotificationEvent(member.getId(), mainReportId, gitRepoUrl.getGitUrl(), false);
     }
 

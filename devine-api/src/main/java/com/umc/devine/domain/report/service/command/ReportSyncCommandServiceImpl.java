@@ -14,6 +14,7 @@ import com.umc.devine.domain.report.exception.ReportException;
 import com.umc.devine.domain.report.exception.code.ReportErrorReason;
 import com.umc.devine.domain.report.repository.DevReportRepository;
 import com.umc.devine.domain.techstack.service.command.DevTechstackCommandService;
+import com.umc.devine.domain.ticket.enums.CreditSource;
 import com.umc.devine.domain.ticket.service.command.ReportCreditCommandService;
 import com.umc.devine.infrastructure.fastapi.FastApiSyncReportClient;
 import com.umc.devine.infrastructure.fastapi.dto.FastApiResDto;
@@ -90,13 +91,13 @@ public class ReportSyncCommandServiceImpl implements ReportSyncCommandService {
         validateReportNotExists(request.gitRepoId());
 
         Member member = gitRepoUrl.getMember();
-        reportCreditCommandService.useCreditAtomic(member);
+        CreditSource creditSource = reportCreditCommandService.useCreditAtomic(member);
 
-        DevReport mainReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.MAIN));
-        DevReport detailReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.DETAIL));
+        DevReport mainReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.MAIN, creditSource));
+        DevReport detailReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.DETAIL, creditSource));
 
         return new PreparedReports(mainReport.getId(), detailReport.getId(),
-                member.getId(), gitRepoUrl.getGitUrl(), member.getClerkId());
+                member.getId(), gitRepoUrl.getGitUrl(), member.getClerkId(), creditSource);
     }
 
     private ReportContents extractContents(FastApiResDto.ReportGenerationSyncRes response) {
@@ -148,7 +149,8 @@ public class ReportSyncCommandServiceImpl implements ReportSyncCommandService {
             return;
         }
 
-        reportCreditCommandService.refundCreditInCurrentTransaction(memberRepository.getReferenceById(prepared.memberId()));
+        reportCreditCommandService.refundCreditInCurrentTransaction(
+                memberRepository.getReferenceById(prepared.memberId()), prepared.creditSource());
     }
 
     private void validateGitRepoOwnership(GitRepoUrl gitRepoUrl, Long memberId) {
@@ -178,7 +180,8 @@ public class ReportSyncCommandServiceImpl implements ReportSyncCommandService {
         }
     }
 
-    private record PreparedReports(Long mainReportId, Long detailReportId, Long memberId, String gitUrl, String clerkId) {}
+    private record PreparedReports(Long mainReportId, Long detailReportId, Long memberId, String gitUrl, String clerkId,
+                                   CreditSource creditSource) {}
 
     private record ReportContents(JsonNode main, JsonNode detail) {}
 }

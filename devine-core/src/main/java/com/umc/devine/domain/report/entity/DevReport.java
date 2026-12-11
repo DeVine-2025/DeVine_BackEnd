@@ -3,6 +3,7 @@ package com.umc.devine.domain.report.entity;
 import com.umc.devine.domain.member.entity.GitRepoUrl;
 import com.umc.devine.domain.report.enums.ReportType;
 import com.umc.devine.domain.report.enums.ReportVisibility;
+import com.umc.devine.domain.ticket.enums.CreditSource;
 import com.umc.devine.global.entity.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -51,6 +52,10 @@ public class DevReport extends BaseEntity {
 
     @Column(name = "error_message", length = 1000)
     private String errorMessage;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "credit_source", length = 10)
+    private CreditSource creditSource;
 
     public void updateVisibility(ReportVisibility visibility) {
         this.visibility = visibility;
