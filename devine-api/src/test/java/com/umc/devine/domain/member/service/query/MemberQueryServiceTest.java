@@ -52,6 +52,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.LocalDate;
@@ -240,6 +242,27 @@ class MemberQueryServiceTest extends IntegrationTestSupport {
             // then
             assertThat(result.isDuplicate()).isTrue();
             assertThat(result.nickname()).isEqualTo("testuser");
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL", "DELETED"})
+        @DisplayName("ACTIVE가 아닌 회원이 쓰는 닉네임도 중복으로 응답한다")
+        void checkNicknameDuplicate_nonActiveMember(MemberStatus status) {
+            // given
+            memberRepository.save(Member.builder()
+                    .clerkId("clerk_non_active")
+                    .name("비활성")
+                    .nickname("nonactive")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .disclosure(true)
+                    .used(status)
+                    .build());
+
+            // when
+            MemberResDTO.NicknameDuplicateDTO result = memberQueryService.checkNicknameDuplicate("nonactive");
+
+            // then
+            assertThat(result.isDuplicate()).isTrue();
         }
 
         @Test
