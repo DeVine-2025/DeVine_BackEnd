@@ -22,6 +22,7 @@ public interface MemberCommandService {
     /**
      * GitHub에서 레포지토리 목록을 가져와 DB에 저장하고, 페이지네이션된 결과를 반환합니다.
      * 이미 존재하는 레포는 description을 업데이트합니다.
+     * GitHub 조회와 저장은 첫 페이지(page=1) 요청에서만 하고, 이후 페이지는 저장된 결과만 반환합니다.
      */
     PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member member, MemberReqDTO.GitRepoSyncDTO dto);
 

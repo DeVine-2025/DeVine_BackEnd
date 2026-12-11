@@ -349,10 +349,15 @@ public class MemberCommandServiceImpl implements MemberCommandService {
      * SUPPORTS라 컨트롤러에서 호출되면 트랜잭션 없이 실행되어 외부 API 응답을 기다리는 동안 DB 커넥션을 잡지 않는다.
      * username은 조회 직후 레포지토리 메서드의 트랜잭션에서 컬럼 단위 쿼리로 저장한다. 다른 컬럼을 덮어쓰지 않고, 이후 레포 조회나 저장이 실패해도 남는다.
      * 같은 클래스 내부 호출은 프록시를 거치지 않아 @Transactional이 적용되지 않으므로 TransactionTemplate을 쓴다.
+     * 동기화는 첫 페이지 요청에서만 한다. 클라이언트가 목록을 페이지마다 다시 요청하므로, 이후 페이지는 첫 페이지에서 저장한 결과를 DB에서 읽기만 한다.
      */
     @Override
     @Transactional(propagation = Propagation.SUPPORTS)
     public PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member member, MemberReqDTO.GitRepoSyncDTO dto) {
+        if (dto.page() > 1) {
+            return transactionTemplate.execute(status -> findGitRepoPage(member, dto));
+        }
+
         // GitHub username이 없으면 조회해서 저장
         if (member.getGithubUsername() == null) {
             String githubUsername = (String) gitHubService.getUserInfo(member.getClerkId()).get("login");
@@ -401,6 +406,10 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             gitRepoUrlRepository.saveAll(newRepos);
         }
 
+        return findGitRepoPage(member, dto);
+    }
+
+    private PagedResponse<MemberResDTO.GitRepoDTO> findGitRepoPage(Member member, MemberReqDTO.GitRepoSyncDTO dto) {
         // 페이지네이션된 결과 조회
         Page<GitRepoUrl> repoPage = gitRepoUrlRepository.findAllByMemberOrderByCreatedAtDesc(member, dto.toPageable());
 
