@@ -1350,7 +1350,7 @@ POST /api/v1/chat/rooms
 → {"roomId": 42, "otherMember": {...}}
 
 # 2. 메시지 히스토리
-GET /api/v1/chat/rooms/42/messages?page=0&size=50&sort=createdAt,desc
+GET /api/v1/chat/rooms/42/messages?page=0&size=50   # 최신순 고정, sort 파라미터는 무시
 
 # 3. 읽음 처리
 PATCH /api/v1/chat/rooms/42/read
