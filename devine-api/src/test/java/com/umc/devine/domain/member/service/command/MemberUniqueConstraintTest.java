@@ -29,10 +29,10 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 
 /**
- * 같은 닉네임으로 동시에 가입·수정하면 두 요청이 모두 중복 사전 검사를 통과할 수 있다.
- * 사전 검사가 놓친 경우를 재현하기 위해 검사만 false로 고정하고 유일 제약(uk_member_nickname)은 실제 DB에 맡긴다.
+ * 같은 닉네임이나 같은 계정으로 동시에 가입·수정하면 두 요청이 모두 중복 사전 검사를 통과할 수 있다.
+ * 사전 검사가 놓친 경우를 재현하기 위해 검사만 false로 고정하고 유일 제약(uk_member_nickname, uk_member_clerk_id)은 실제 DB에 맡긴다.
  */
-class MemberNicknameUniqueConstraintTest extends IntegrationTestSupport {
+class MemberUniqueConstraintTest extends IntegrationTestSupport {
 
     private static final String TAKEN_NICKNAME = "takenuser";
 
@@ -74,7 +74,19 @@ class MemberNicknameUniqueConstraintTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("닉네임 유일 제약이 아닌 다른 무결성 위반은 NICKNAME_DUPLICATED로 바꾸지 않고 그대로 던진다")
+    @DisplayName("가입 시 사전 검사를 통과했더라도 clerkId 유일 제약에 걸리면 ALREADY_REGISTERED로 거부된다")
+    void signup_rejectsWhenClerkIdUniqueConstraintViolatedAfterPreCheck() {
+        doReturn(false).when(memberRepository).existsByClerkIdInAnyStatus(any());
+        ClerkPrincipal existing = new ClerkPrincipal("clerk_taken", "taken@example.com", "기존사용자", null);
+
+        assertThatThrownBy(() -> memberCommandService.signup(existing, signupDto("freshuser")))
+                .isInstanceOf(MemberException.class)
+                .satisfies(e -> assertThat(((MemberException) e).getReason())
+                        .isEqualTo(MemberErrorReason.ALREADY_REGISTERED));
+    }
+
+    @Test
+    @DisplayName("닉네임·clerkId 유일 제약이 아닌 다른 무결성 위반은 중복 오류로 바꾸지 않고 그대로 던진다")
     void signup_rethrowsOtherIntegrityViolation() {
         DataIntegrityViolationException other = new DataIntegrityViolationException("다른 제약 위반");
         doThrow(other).when(memberRepository).saveAndFlush(any());

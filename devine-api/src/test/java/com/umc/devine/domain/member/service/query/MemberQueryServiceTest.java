@@ -245,7 +245,7 @@ class MemberQueryServiceTest extends IntegrationTestSupport {
         }
 
         @ParameterizedTest
-        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL"})
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL", "DELETED"})
         @DisplayName("ACTIVE가 아닌 회원이 쓰는 닉네임도 중복으로 응답한다")
         void checkNicknameDuplicate_nonActiveMember(MemberStatus status) {
             // given
