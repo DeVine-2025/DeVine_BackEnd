@@ -444,6 +444,7 @@ public class ChatReqDTO {
 | `MessageList` | `List<ChatMessageDetail> messages`, page, hasNext | 메시지 히스토리 응답 |
 | `ReadResult` | unreadRoomCount | 읽음 처리 후 현재 미읽음 방 수 |
 | `UnreadRoomCount` | unreadRoomCount | 미읽음 방 수 조회 응답 |
+| `StompError` | code, error, errors(검증 실패 시 필드별 안내) | STOMP 오류 알림 (`/user/queue/errors`) |
 
 ### 4-4. Exception
 
@@ -743,7 +744,7 @@ public class ChatMessageController {
     // 도메인 예외: 정의된 코드·메시지 / 검증 실패: 필드별 안내 / 그 외: 공통 안내만 (상세는 서버 로그)
     @MessageExceptionHandler(DomainException.class)
     public void handleDomainException(DomainException ex, Principal principal) {
-        sendError(principal, StompErrorRes.of(ex.getReason(), null));
+        sendError(principal, ex.getReason(), null);
     }
 
     @MessageExceptionHandler(MethodArgumentNotValidException.class)
@@ -754,25 +755,21 @@ public class ChatMessageController {
             bindingResult.getFieldErrors().forEach(error ->
                     errors.put(error.getField(), Objects.toString(error.getDefaultMessage(), "")));
         }
-        sendError(principal, StompErrorRes.of(GeneralErrorReason.VALID_FAIL, errors));
+        sendError(principal, GeneralErrorReason.VALID_FAIL, errors);
     }
 
     @MessageExceptionHandler(Exception.class)
     public void handleException(Exception ex, Principal principal) {
-        sendError(principal, StompErrorRes.of(GeneralErrorReason.INTERNAL_SERVER_ERROR, null));
+        sendError(principal, GeneralErrorReason.INTERNAL_SERVER_ERROR, null);
     }
 
-    private void sendError(Principal principal, StompErrorRes payload) {
+    private void sendError(Principal principal, DomainErrorReason reason, Map<String, String> errors) {
         if (principal != null) {
-            messagingTemplate.convertAndSendToUser(principal.getName(), "/queue/errors", payload);
-        }
-    }
-
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record StompErrorRes(String code, String error, Map<String, String> errors) {
-
-        static StompErrorRes of(DomainErrorReason reason, Map<String, String> errors) {
-            return new StompErrorRes(reason.getCode(), reason.getMessage(), errors);
+            messagingTemplate.convertAndSendToUser(
+                    principal.getName(),
+                    "/queue/errors",
+                    new ChatResDTO.StompError(reason.getCode(), reason.getMessage(), errors)
+            );
         }
     }
 }

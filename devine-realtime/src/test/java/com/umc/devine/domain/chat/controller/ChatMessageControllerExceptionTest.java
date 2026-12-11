@@ -1,8 +1,8 @@
 package com.umc.devine.domain.chat.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.umc.devine.domain.chat.controller.ChatMessageController.StompErrorRes;
 import com.umc.devine.domain.chat.dto.ChatReqDTO;
+import com.umc.devine.domain.chat.dto.ChatResDTO.StompError;
 import com.umc.devine.domain.chat.service.command.ChatCommandService;
 import com.umc.devine.global.exception.DomainErrorReason;
 import com.umc.devine.global.exception.DomainException;
@@ -50,7 +50,7 @@ class ChatMessageControllerExceptionTest {
 
         controller.handleDomainException(new DomainException(reason), principal);
 
-        StompErrorRes payload = capturePayload();
+        StompError payload = capturePayload();
         assertThat(payload.code()).isEqualTo("CHAT403_1");
         assertThat(payload.error()).isEqualTo("채팅방 멤버가 아닙니다.");
         assertThat(payload.errors()).isNull();
@@ -70,7 +70,7 @@ class ChatMessageControllerExceptionTest {
 
         controller.handleValidation(ex, principal);
 
-        StompErrorRes payload = capturePayload();
+        StompError payload = capturePayload();
         assertThat(payload.code()).isEqualTo(GeneralErrorReason.VALID_FAIL.getCode());
         assertThat(payload.error()).isEqualTo(GeneralErrorReason.VALID_FAIL.getMessage());
         assertThat(payload.errors()).isEqualTo(Map.of("content", "메시지는 1~1000자여야 합니다."));
@@ -86,7 +86,7 @@ class ChatMessageControllerExceptionTest {
 
         controller.handleException(ex, principal);
 
-        StompErrorRes payload = capturePayload();
+        StompError payload = capturePayload();
         assertThat(payload.code()).isEqualTo(GeneralErrorReason.INTERNAL_SERVER_ERROR.getCode());
         assertThat(payload.error()).isEqualTo(GeneralErrorReason.INTERNAL_SERVER_ERROR.getMessage());
         assertThat(new ObjectMapper().writeValueAsString(payload))
@@ -98,7 +98,7 @@ class ChatMessageControllerExceptionTest {
     void nullMessageExceptionStillNotifies() {
         controller.handleException(new NullPointerException(), principal);
 
-        StompErrorRes payload = capturePayload();
+        StompError payload = capturePayload();
         assertThat(payload.code()).isEqualTo(GeneralErrorReason.INTERNAL_SERVER_ERROR.getCode());
         assertThat(payload.error()).isEqualTo(GeneralErrorReason.INTERNAL_SERVER_ERROR.getMessage());
     }
@@ -111,10 +111,10 @@ class ChatMessageControllerExceptionTest {
         verifyNoInteractions(messagingTemplate);
     }
 
-    private StompErrorRes capturePayload() {
+    private StompError capturePayload() {
         ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
         verify(messagingTemplate).convertAndSendToUser(eq("user-1"), eq("/queue/errors"), captor.capture());
-        assertThat(captor.getValue()).isInstanceOf(StompErrorRes.class);
-        return (StompErrorRes) captor.getValue();
+        assertThat(captor.getValue()).isInstanceOf(StompError.class);
+        return (StompError) captor.getValue();
     }
 }
