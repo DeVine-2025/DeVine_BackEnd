@@ -64,6 +64,8 @@ Optional<Member> findByClerkId(String clerkId);
 boolean existsByClerkId(String clerkId);
 ```
 
+> `existsByClerkId`는 #388에서 삭제했습니다. 가입 여부는 회원 상태와 무관하게 조회하는 `existsByClerkIdInAnyStatus`로 확인합니다.
+
 ---
 
 ### 새로 생성된 파일 (7개)

@@ -126,10 +126,10 @@ public class AuthHelper {
     }
 
     /**
-     * 가입 여부 확인
+     * 가입 여부 확인 (정지·탈퇴 대기 등 회원 상태와 무관하게 회원 행이 있으면 true)
      */
     public boolean isRegistered(ClerkPrincipal principal) {
-        return memberRepository.existsByClerkId(principal.getClerkId());
+        return memberRepository.existsByClerkIdInAnyStatus(principal.getClerkId());
     }
 }
 ```
@@ -163,11 +163,11 @@ Member 조회에 사용할 수 있는 메서드:
 ```java
 public interface MemberRepository extends JpaRepository<Member, Long> {
 
-    // clerkId로 Member 조회
+    // clerkId로 ACTIVE 회원 조회
     Optional<Member> findByClerkId(String clerkId);
 
-    // clerkId 존재 여부 확인
-    boolean existsByClerkId(String clerkId);
+    // clerkId로 가입된 회원 행이 있는지 확인 (회원 상태와 무관)
+    boolean existsByClerkIdInAnyStatus(String clerkId);
 }
 ```
 
@@ -263,7 +263,8 @@ curl -X GET http://localhost:8080/api/v1/projects/my \
 ### Q: 특정 API만 가입된 사용자로 제한하고 싶어요
 **A**: 컨트롤러나 서비스에서 가입 여부를 확인하고 예외를 던지면 됩니다:
 ```java
-if (!memberRepository.existsByClerkId(principal.getClerkId())) {
+// findByClerkId는 ACTIVE 회원만 조회한다
+if (memberRepository.findByClerkId(principal.getClerkId()).isEmpty()) {
     throw new CustomException(AuthErrorCode.NOT_REGISTERED);
 }
 ```
