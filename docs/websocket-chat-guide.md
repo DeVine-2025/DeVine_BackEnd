@@ -740,14 +740,39 @@ public class ChatMessageController {
     }
 
     // WebSocket 에러 핸들러 - /user/queue/errors 로 전송
-    @MessageExceptionHandler
+    // 도메인 예외: 정의된 코드·메시지 / 검증 실패: 필드별 안내 / 그 외: 공통 안내만 (상세는 서버 로그)
+    @MessageExceptionHandler(DomainException.class)
+    public void handleDomainException(DomainException ex, Principal principal) {
+        sendError(principal, StompErrorRes.of(ex.getReason(), null));
+    }
+
+    @MessageExceptionHandler(MethodArgumentNotValidException.class)
+    public void handleValidation(MethodArgumentNotValidException ex, Principal principal) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        BindingResult bindingResult = ex.getBindingResult();
+        if (bindingResult != null) {
+            bindingResult.getFieldErrors().forEach(error ->
+                    errors.put(error.getField(), Objects.toString(error.getDefaultMessage(), "")));
+        }
+        sendError(principal, StompErrorRes.of(GeneralErrorReason.VALID_FAIL, errors));
+    }
+
+    @MessageExceptionHandler(Exception.class)
     public void handleException(Exception ex, Principal principal) {
+        sendError(principal, StompErrorRes.of(GeneralErrorReason.INTERNAL_SERVER_ERROR, null));
+    }
+
+    private void sendError(Principal principal, StompErrorRes payload) {
         if (principal != null) {
-            messagingTemplate.convertAndSendToUser(
-                    principal.getName(),
-                    "/queue/errors",
-                    Map.of("error", ex.getMessage())
-            );
+            messagingTemplate.convertAndSendToUser(principal.getName(), "/queue/errors", payload);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record StompErrorRes(String code, String error, Map<String, String> errors) {
+
+        static StompErrorRes of(DomainErrorReason reason, Map<String, String> errors) {
+            return new StompErrorRes(reason.getCode(), reason.getMessage(), errors);
         }
     }
 }
@@ -1046,6 +1071,18 @@ public class RealtimeExceptionAdvice {
 ### WebSocket 에러 처리
 
 `ChatMessageController.@MessageExceptionHandler`가 STOMP 메시지 처리 중 발생한 예외를 클라이언트의 `/user/queue/errors`로 전달합니다.
+
+알림에는 정해진 에러 코드와 메시지만 담고, 예외 메시지 원문은 서버 로그에만 남깁니다.
+
+| 예외 | `code` | `error` | `errors` |
+|------|--------|---------|----------|
+| 도메인 예외(`DomainException`) | 해당 에러 코드 | 해당 에러 메시지 | 없음 |
+| 검증 실패 | `COMMON400_2` | 요청 데이터의 유효성 검사에 실패했습니다. | 필드명 → 검증 메시지 |
+| 그 외 | `COMMON500_1` | 예기치 않은 서버 에러가 발생했습니다. | 없음 |
+
+```json
+{ "code": "COMMON400_2", "error": "요청 데이터의 유효성 검사에 실패했습니다.", "errors": { "content": "메시지는 1~1000자여야 합니다." } }
+```
 
 ---
 
