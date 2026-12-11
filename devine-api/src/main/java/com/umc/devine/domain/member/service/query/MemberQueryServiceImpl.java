@@ -137,7 +137,7 @@ public class MemberQueryServiceImpl implements MemberQueryService {
 
     @Override
     public MemberResDTO.NicknameDuplicateDTO checkNicknameDuplicate(String nickname) {
-        boolean isDuplicate = memberRepository.existsByNickname(nickname);
+        boolean isDuplicate = memberRepository.existsByNicknameInAnyStatus(nickname);
         return MemberResDTO.NicknameDuplicateDTO.builder()
                 .nickname(nickname)
                 .isDuplicate(isDuplicate)
