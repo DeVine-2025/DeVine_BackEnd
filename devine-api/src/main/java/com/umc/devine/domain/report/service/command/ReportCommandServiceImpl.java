@@ -183,7 +183,7 @@ public class ReportCommandServiceImpl implements ReportCommandService {
         if (member == null) {
             log.error("크레딧 환불 실패 - 회원 없음, memberId: {}, mainReportId: {}", memberId, mainReportId);
         } else {
-            reportCreditCommandService.refundCredit(member);
+            reportCreditCommandService.refundCreditInCurrentTransaction(member);
         }
 
         publishReportNotificationEvent(memberId, mainReportId, gitUrl, false);

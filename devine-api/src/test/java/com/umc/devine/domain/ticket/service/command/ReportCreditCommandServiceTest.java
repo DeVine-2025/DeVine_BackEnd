@@ -15,8 +15,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,6 +34,9 @@ class ReportCreditCommandServiceTest extends IntegrationTestSupport {
 
     @Autowired
     private MemberRepository memberRepository;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private Member member;
 
@@ -102,15 +107,15 @@ class ReportCreditCommandServiceTest extends IntegrationTestSupport {
     }
 
     @Nested
-    @DisplayName("refundCredit")
-    class RefundCredit {
+    @DisplayName("refundCreditInCurrentTransaction")
+    class RefundCreditInCurrentTransaction {
 
         @Test
         @DisplayName("환불 시 크레딧이 1 증가한다")
         void addsOneCredit() {
             memberReportCreditRepository.save(MemberReportCredit.of(member, 0));
 
-            reportCreditCommandService.refundCredit(member);
+            refundInTransaction(member);
 
             MemberReportCredit credit = memberReportCreditRepository.findByMember(member).orElseThrow();
             assertThat(credit.getRemainingCount()).isEqualTo(1);
@@ -120,7 +125,7 @@ class ReportCreditCommandServiceTest extends IntegrationTestSupport {
         @DisplayName("크레딧 행이 없으면 예외 없이 누락 처리된다")
         void noExceptionWhenNoCreditRow() {
             // 행 없음 — 예외가 발생하지 않아야 한다
-            reportCreditCommandService.refundCredit(member);
+            refundInTransaction(member);
 
             // 행이 생성되지 않아야 한다
             assertThat(memberReportCreditRepository.findByMember(member)).isEmpty();
@@ -133,11 +138,16 @@ class ReportCreditCommandServiceTest extends IntegrationTestSupport {
             memberReportCreditRepository.save(MemberReportCredit.of(member, 5));
 
             // when - 실패 환불
-            reportCreditCommandService.refundCredit(member);
+            refundInTransaction(member);
 
             // then - 상한(initialCount)에 막히지 않고 6으로 증가해야 한다
             MemberReportCredit credit = memberReportCreditRepository.findByMember(member).orElseThrow();
             assertThat(credit.getRemainingCount()).isEqualTo(6);
         }
+    }
+
+    private void refundInTransaction(Member member) {
+        new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> reportCreditCommandService.refundCreditInCurrentTransaction(member));
     }
 }

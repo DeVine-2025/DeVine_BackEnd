@@ -33,17 +33,6 @@ public class ReportCreditCommandServiceImpl implements ReportCreditCommandServic
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void refundCredit(Member member) {
-        int updated = memberReportCreditRepository.addCreditsByMember(member, 1);
-        if (updated == 0) {
-            log.error("크레딧 환불 누락 (크레딧 행 없음) — 수동 복구 필요 - memberId: {}", member.getId());
-        } else {
-            log.info("크레딧 환불 - memberId: {}", member.getId());
-        }
-    }
-
-    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void refundCreditInCurrentTransaction(Member member) {
         int updated = memberReportCreditRepository.addCreditsByMember(member, 1);
