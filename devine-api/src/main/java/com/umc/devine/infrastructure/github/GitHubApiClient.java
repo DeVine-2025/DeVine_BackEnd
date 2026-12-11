@@ -2,9 +2,13 @@ package com.umc.devine.infrastructure.github;
 
 import com.umc.devine.domain.auth.exception.AuthException;
 import com.umc.devine.domain.auth.exception.code.AuthErrorReason;
+import com.umc.devine.global.config.ExternalApiRestClientFactory;
 import com.umc.devine.infrastructure.github.dto.GitHubContributionDTO;
 import com.umc.devine.infrastructure.github.dto.GitHubRepositoryDTO;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatusCode;
@@ -12,6 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -23,7 +28,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
+@Slf4j
 @Component
 public class GitHubApiClient {
 
@@ -31,13 +39,38 @@ public class GitHubApiClient {
 
     private final RestClient restClient;
     private final RestClient externalApiRestClient;
+    private final ExternalApiRestClientFactory externalApiRestClientFactory;
+    private final Duration readTimeout;
+    private final Duration repoFetchTimeout;
+    private final LongSupplier nanoClock;
 
+    @Autowired
     public GitHubApiClient(
             RestClient restClient,
-            @Qualifier("externalApiRestClient") RestClient externalApiRestClient
+            @Qualifier("externalApiRestClient") RestClient externalApiRestClient,
+            ExternalApiRestClientFactory externalApiRestClientFactory,
+            @Value("${external-api.read-timeout:10000}") long readTimeoutMillis,
+            @Value("${external-api.github.repo-fetch-timeout:20000}") long repoFetchTimeoutMillis
+    ) {
+        this(restClient, externalApiRestClient, externalApiRestClientFactory,
+                Duration.ofMillis(readTimeoutMillis), Duration.ofMillis(repoFetchTimeoutMillis), System::nanoTime);
+    }
+
+    /** 테스트에서 시간 흐름을 직접 제어할 때 사용 */
+    GitHubApiClient(
+            RestClient restClient,
+            RestClient externalApiRestClient,
+            ExternalApiRestClientFactory externalApiRestClientFactory,
+            Duration readTimeout,
+            Duration repoFetchTimeout,
+            LongSupplier nanoClock
     ) {
         this.restClient = restClient;
         this.externalApiRestClient = externalApiRestClient;
+        this.externalApiRestClientFactory = externalApiRestClientFactory;
+        this.readTimeout = readTimeout;
+        this.repoFetchTimeout = repoFetchTimeout;
+        this.nanoClock = nanoClock;
     }
 
     /**
@@ -157,57 +190,6 @@ public class GitHubApiClient {
         }
 
         return result;
-    }
-
-    /**
-     * GitHub 레포지토리 목록 조회 (페이지네이션 처리)
-     *
-     * @param accessToken GitHub OAuth Access Token
-     * @return 레포지토리 목록
-     * @throws AuthException GitHub API 호출 실패 시
-     */
-    public List<GitHubRepositoryDTO> getRepositories(String accessToken) {
-        List<GitHubRepositoryDTO> allRepositories = new ArrayList<>();
-        int page = 1;
-        int perPage = 100;
-
-        try {
-            while (true) {
-                String url = GITHUB_API_BASE_URL + "/user/repos?per_page=" + perPage + "&page=" + page + "&sort=created&direction=desc";
-
-                List<GitHubRepositoryDTO> repositories = restClient.get()
-                        .uri(url)
-                        .header("Authorization", "Bearer " + accessToken)
-                        .header("Accept", "application/vnd.github+json")
-                        .header("X-GitHub-Api-Version", "2022-11-28")
-                        .retrieve()
-                        .onStatus(HttpStatusCode::is4xxClientError, (request, response) -> {
-                            throw new AuthException(AuthErrorReason.GITHUB_API_ERROR);
-                        })
-                        .onStatus(HttpStatusCode::is5xxServerError, (request, response) -> {
-                            throw new AuthException(AuthErrorReason.GITHUB_API_ERROR);
-                        })
-                        .body(new ParameterizedTypeReference<>() {});
-
-                if (repositories == null || repositories.isEmpty()) {
-                    break;
-                }
-
-                allRepositories.addAll(repositories);
-
-                if (repositories.size() < perPage) {
-                    break;
-                }
-
-                page++;
-            }
-
-            return allRepositories;
-        } catch (AuthException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new AuthException(AuthErrorReason.GITHUB_API_ERROR);
-        }
     }
 
     /**
@@ -352,12 +334,16 @@ public class GitHubApiClient {
      * - 내가 소유한 레포지토리 (ownerAffiliations: OWNER)
      * - 내가 커밋/PR로 기여한 레포지토리 (repositoriesContributedTo)
      *
+     * 두 목록을 페이지 단위로 순차 조회하며, 전체 조회 시간은 external-api.github.repo-fetch-timeout을 넘지 않는다.
+     * 제한 시간은 첫 요청 직전부터 재고 두 목록이 함께 쓴다. 넘으면 그때까지 조회한 레포를 버리고 실패한다. 마지막 페이지가 마감 뒤에 도착한 경우도 실패다.
+     *
      * @param accessToken GitHub OAuth Access Token
      * @return 레포지토리 목록 (중복 제거됨)
-     * @throws AuthException GitHub API 호출 실패 시
+     * @throws AuthException GitHub API 호출 실패 또는 전체 조회 제한 시간 초과 시 GITHUB_API_ERROR
      */
     public List<GitHubRepositoryDTO> getContributedRepositories(String accessToken) {
         String url = GITHUB_API_BASE_URL + "/graphql";
+        long deadlineNanos = nanoClock.getAsLong() + repoFetchTimeout.toNanos();
 
         Set<String> seenUrls = new HashSet<>();
         List<GitHubRepositoryDTO> allRepositories = new ArrayList<>();
@@ -384,7 +370,7 @@ public class GitHubApiClient {
                     }
                     """.formatted(afterClause);
 
-            Map<String, Object> response = executeGraphQL(accessToken, url, query);
+            Map<String, Object> response = executeGraphQL(accessToken, url, query, deadlineNanos);
             ownedCursor = parseRepositoriesPage(response, "repositories", allRepositories, seenUrls);
         } while (ownedCursor != null);
 
@@ -410,22 +396,26 @@ public class GitHubApiClient {
                     }
                     """.formatted(afterClause);
 
-            Map<String, Object> response = executeGraphQL(accessToken, url, query);
+            Map<String, Object> response = executeGraphQL(accessToken, url, query, deadlineNanos);
             contributedCursor = parseRepositoriesPage(response, "repositoriesContributedTo", allRepositories, seenUrls);
         } while (contributedCursor != null);
+
+        // 마지막 페이지가 마감 시각을 넘겨 도착했을 수 있으므로 반환 직전에 다시 확인한다
+        remainingNanosOrThrow(deadlineNanos);
 
         return allRepositories;
     }
 
     /**
      * GraphQL 쿼리 실행
+     *
+     * @param deadlineNanos 전체 조회 마감 시각 (nanoClock 기준)
      */
-    private Map<String, Object> executeGraphQL(String accessToken, String url, String query) {
+    private Map<String, Object> executeGraphQL(String accessToken, String url, String query, long deadlineNanos) {
         Map<String, Object> requestBody = Map.of("query", query);
 
         try {
-            // 페이지마다 호출되므로 응답이 없을 때 무한정 기다리지 않도록 read timeout이 있는 클라이언트 사용
-            return externalApiRestClient.post()
+            return clientWithin(deadlineNanos).post()
                     .uri(url)
                     .header("Authorization", "Bearer " + accessToken)
                     .header("Accept", "application/vnd.github+json")
@@ -444,6 +434,35 @@ public class GitHubApiClient {
         } catch (Exception e) {
             throw new AuthException(AuthErrorReason.GITHUB_API_ERROR);
         }
+    }
+
+    /**
+     * 마감 시각까지 남은 시간 안에서만 응답을 기다리는 클라이언트를 고른다.
+     * 남은 시간이 read timeout보다 짧으면 남은 시간만큼만 기다려, 마지막 요청이 마감 시각을 넘겨 대기하지 않게 한다.
+     */
+    private RestClient clientWithin(long deadlineNanos) {
+        long remainingNanos = remainingNanosOrThrow(deadlineNanos);
+        if (remainingNanos >= readTimeout.toNanos()) {
+            return externalApiRestClient;
+        }
+        // 타임아웃은 ms 단위로 올림한다. 내림하면 남은 시간이 1ms 미만일 때 0이 되어 타임아웃으로 쓸 수 없다
+        long timeoutMillis = Math.max(1, TimeUnit.NANOSECONDS.toMillis(remainingNanos + 999_999));
+        return externalApiRestClientFactory.withReadTimeout(Duration.ofMillis(timeoutMillis));
+    }
+
+    /**
+     * 만료 여부는 ms로 내림하지 않고 나노초로 판정한다. 내림하면 마감 1ms 전에 끝난 조회도 초과로 처리된다.
+     *
+     * @return 마감 시각까지 남은 시간(ns, 1 이상)
+     * @throws AuthException 마감 시각이 됐거나 지났으면 GITHUB_API_ERROR
+     */
+    private long remainingNanosOrThrow(long deadlineNanos) {
+        long remainingNanos = deadlineNanos - nanoClock.getAsLong();
+        if (remainingNanos <= 0) {
+            log.warn("[GitHub 레포 조회] 전체 조회 제한 시간 초과: limit={}ms", repoFetchTimeout.toMillis());
+            throw new AuthException(AuthErrorReason.GITHUB_API_ERROR);
+        }
+        return remainingNanos;
     }
 
     /**

@@ -31,7 +31,7 @@ class GitHubApiClientHttpTest {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
         RestClient restClient = builder.build();
-        client = new GitHubApiClient(restClient, restClient);
+        client = new GitHubApiClient(restClient, restClient, timeout -> restClient, 10_000, 20_000);
     }
 
     @Test
