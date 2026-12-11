@@ -16,6 +16,7 @@ import com.umc.devine.infrastructure.portone.dto.PortOnePaymentResponse;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 public class PaymentConverter {
@@ -134,6 +135,8 @@ public class PaymentConverter {
 
     private static LocalDateTime parseDateTime(String dateTimeStr) {
         if (dateTimeStr == null) return null;
-        return OffsetDateTime.parse(dateTimeStr).toLocalDateTime();
+        return OffsetDateTime.parse(dateTimeStr)
+                .atZoneSameInstant(ZoneId.systemDefault())
+                .toLocalDateTime();
     }
 }

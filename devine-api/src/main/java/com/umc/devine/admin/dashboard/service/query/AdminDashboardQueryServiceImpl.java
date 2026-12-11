@@ -26,9 +26,7 @@ import java.util.function.Supplier;
 public class AdminDashboardQueryServiceImpl implements AdminDashboardQueryService {
 
     /**
-     * paidAt은 PortOne 응답(RFC 3339)에서 오프셋을 떼어낸 벽시계 값으로 저장된다.
-     * 운영 데이터상 PortOne이 +09:00으로 응답해 한국 시간으로 저장되고 있으므로,
-     * 서버 타임존이 아니라 이 기준에 맞춰 '오늘'을 판정한다.
+     * 한국 시간 자정을 기준으로 오늘 결제 건수를 집계한다.
      */
     private static final ZoneId SERVICE_ZONE = ZoneId.of("Asia/Seoul");
 
