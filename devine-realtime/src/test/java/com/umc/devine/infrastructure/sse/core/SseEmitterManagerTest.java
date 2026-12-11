@@ -1,5 +1,6 @@
 package com.umc.devine.infrastructure.sse.core;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,7 +23,7 @@ class SseEmitterManagerTest {
 
     @BeforeEach
     void setUp() {
-        manager = new SseEmitterManager();
+        manager = new SseEmitterManager(new ObjectMapper());
         ReflectionTestUtils.setField(manager, "sseTimeout", 60_000L);
 
         SseEmitter completed = manager.create(COMPLETED_MEMBER);
