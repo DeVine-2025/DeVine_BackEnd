@@ -8,6 +8,11 @@ allprojects {
     group = 'com.umc'
     version = '0.0.1-SNAPSHOT'
 
+    // CVE-2026-77791 (WebSocket close DoS, Tomcat 10.1.8~10.1.59) 대응.
+    // Boot 3.5.9의 BOM은 10.1.50을 고정하므로 직접 올린다.
+    // Boot를 Tomcat 10.1.60 이상을 고정하는 버전으로 올리면 이 줄을 지운다.
+    ext['tomcat.version'] = '10.1.62'
+
     repositories {
         mavenCentral()
     }
@@ -53,6 +58,6 @@ subprojects {
 
     tasks.named('test') {
         useJUnitPlatform()
-        jvmArgs '-Duser.timezone=Asia/Seoul'
+        jvmArgs '-Duser.timezone=Asia/Seoul', '-XX:+ExitOnOutOfMemoryError'
     }
 }

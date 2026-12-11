@@ -12,6 +12,7 @@ import com.umc.devine.domain.member.enums.ContactType;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.exception.MemberException;
+import com.umc.devine.domain.member.exception.code.MemberErrorReason;
 import com.umc.devine.domain.member.repository.ContactRepository;
 import com.umc.devine.domain.member.repository.MemberRepository;
 import com.umc.devine.domain.member.repository.TermsRepository;
@@ -32,6 +33,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.Arrays;
@@ -94,6 +97,17 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
                 .mainType(MemberMainType.DEVELOPER)
                 .disclosure(true)
                 .used(MemberStatus.ACTIVE)
+                .build());
+    }
+
+    private Member saveMemberWithNickname(String nickname, MemberStatus status) {
+        return memberRepository.save(Member.builder()
+                .clerkId("clerk_" + nickname)
+                .name("다른사용자")
+                .nickname(nickname)
+                .mainType(MemberMainType.DEVELOPER)
+                .disclosure(true)
+                .used(status)
                 .build());
     }
 
@@ -218,6 +232,74 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
                     .isInstanceOf(MemberException.class);
         }
 
+        @ParameterizedTest
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL", "DELETED"})
+        @DisplayName("ACTIVE가 아닌 회원이 새 닉네임으로 가입을 요청해도 ALREADY_REGISTERED로 거부된다 (강제탈퇴 확정 회원 포함)")
+        void signup_alreadyRegisteredNonActiveMember(MemberStatus status) {
+            // given
+            Member existing = saveMemberWithNickname("existinguser", status);
+
+            ClerkPrincipal principal = new ClerkPrincipal(
+                    existing.getClerkId(),
+                    "existing@example.com",
+                    "기존사용자",
+                    null
+            );
+
+            MemberReqDTO.SignupDTO dto = MemberReqDTO.SignupDTO.builder()
+                    .agreements(allRequiredTerms.stream()
+                            .map(t -> MemberReqDTO.AgreementDTO.builder()
+                                    .termsId(t.getId())
+                                    .agreed(true)
+                                    .build())
+                            .toList())
+                    .nickname("brandnewuser")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .categoryIds(List.of(testCategory.getId()))
+                    .build();
+
+            // when & then
+            assertThatThrownBy(() -> memberCommandService.signup(principal, dto))
+                    .isInstanceOf(MemberException.class)
+                    .satisfies(e -> assertThat(((MemberException) e).getReason())
+                            .isEqualTo(MemberErrorReason.ALREADY_REGISTERED));
+        }
+
+        @Test
+        @DisplayName("탈퇴로 익명화된 회원의 Clerk 계정으로는 다시 가입할 수 있다")
+        void signup_clerkIdOfWithdrawnMember() {
+            // given
+            Member withdrawn = saveMemberWithNickname("leaver", MemberStatus.PENDING_WITHDRAWAL);
+            String clerkId = withdrawn.getClerkId();
+            withdrawn.anonymizeForWithdrawal();
+            memberRepository.flush();
+
+            ClerkPrincipal principal = new ClerkPrincipal(
+                    clerkId,
+                    "leaver@example.com",
+                    "재가입",
+                    null
+            );
+
+            MemberReqDTO.SignupDTO dto = MemberReqDTO.SignupDTO.builder()
+                    .agreements(allRequiredTerms.stream()
+                            .map(t -> MemberReqDTO.AgreementDTO.builder()
+                                    .termsId(t.getId())
+                                    .agreed(true)
+                                    .build())
+                            .toList())
+                    .nickname("rejoiner")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .categoryIds(List.of(testCategory.getId()))
+                    .build();
+
+            // when
+            MemberResDTO.SignupResultDTO result = memberCommandService.signup(principal, dto);
+
+            // then
+            assertThat(result.nickname()).isEqualTo("rejoiner");
+        }
+
         @Test
         @DisplayName("기 가입 회원의 경우 예외 발생")
         void signup_alreadyRegistered() {
@@ -244,6 +326,73 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
             // when & then
             assertThatThrownBy(() -> memberCommandService.signup(principal, dto))
                     .isInstanceOf(MemberException.class);
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = MemberStatus.class, names = {"ACTIVE", "INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL", "DELETED"})
+        @DisplayName("다른 회원이 쓰는 닉네임으로 가입하면 회원 상태와 무관하게 NICKNAME_DUPLICATED로 거부된다")
+        void signup_duplicateNickname(MemberStatus status) {
+            // given
+            saveMemberWithNickname("takenuser", status);
+
+            ClerkPrincipal principal = new ClerkPrincipal(
+                    "clerk_new_user_dup",
+                    "dup@example.com",
+                    "새사용자",
+                    null
+            );
+
+            MemberReqDTO.SignupDTO dto = MemberReqDTO.SignupDTO.builder()
+                    .agreements(allRequiredTerms.stream()
+                            .map(t -> MemberReqDTO.AgreementDTO.builder()
+                                    .termsId(t.getId())
+                                    .agreed(true)
+                                    .build())
+                            .toList())
+                    .nickname("takenuser")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .categoryIds(List.of(testCategory.getId()))
+                    .build();
+
+            // when & then
+            assertThatThrownBy(() -> memberCommandService.signup(principal, dto))
+                    .isInstanceOf(MemberException.class)
+                    .satisfies(e -> assertThat(((MemberException) e).getReason())
+                            .isEqualTo(MemberErrorReason.NICKNAME_DUPLICATED));
+        }
+
+        @Test
+        @DisplayName("탈퇴로 익명화된 회원이 쓰던 닉네임으로는 가입할 수 있다")
+        void signup_nicknameOfWithdrawnMember() {
+            // given
+            Member withdrawn = saveMemberWithNickname("takenuser", MemberStatus.PENDING_WITHDRAWAL);
+            withdrawn.anonymizeForWithdrawal();
+            memberRepository.flush();
+
+            ClerkPrincipal principal = new ClerkPrincipal(
+                    "clerk_new_user_reuse",
+                    "reuse@example.com",
+                    "새사용자",
+                    null
+            );
+
+            MemberReqDTO.SignupDTO dto = MemberReqDTO.SignupDTO.builder()
+                    .agreements(allRequiredTerms.stream()
+                            .map(t -> MemberReqDTO.AgreementDTO.builder()
+                                    .termsId(t.getId())
+                                    .agreed(true)
+                                    .build())
+                            .toList())
+                    .nickname("takenuser")
+                    .mainType(MemberMainType.DEVELOPER)
+                    .categoryIds(List.of(testCategory.getId()))
+                    .build();
+
+            // when
+            MemberResDTO.SignupResultDTO result = memberCommandService.signup(principal, dto);
+
+            // then
+            assertThat(result.nickname()).isEqualTo("takenuser");
         }
 
         @Test
@@ -318,6 +467,24 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
             // when & then
             assertThatThrownBy(() -> memberCommandService.updateMember(testMember, dto))
                     .isInstanceOf(MemberException.class);
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = MemberStatus.class, names = {"INACTIVE", "SUSPENDED", "PENDING_WITHDRAWAL", "DELETED"})
+        @DisplayName("ACTIVE가 아닌 회원이 쓰는 닉네임으로 수정해도 NICKNAME_DUPLICATED로 거부된다")
+        void updateMember_duplicateNicknameOfNonActiveMember(MemberStatus status) {
+            // given
+            saveMemberWithNickname("takenuser", status);
+
+            MemberReqDTO.UpdateMemberDTO dto = MemberReqDTO.UpdateMemberDTO.builder()
+                    .nickname("takenuser")
+                    .build();
+
+            // when & then
+            assertThatThrownBy(() -> memberCommandService.updateMember(testMember, dto))
+                    .isInstanceOf(MemberException.class)
+                    .satisfies(e -> assertThat(((MemberException) e).getReason())
+                            .isEqualTo(MemberErrorReason.NICKNAME_DUPLICATED));
         }
 
         @Test
@@ -518,8 +685,8 @@ class MemberCommandServiceTest extends IntegrationTestSupport {
             assertThat(testMember.getUsed()).isEqualTo(MemberStatus.DELETED);
             
             // 리포지토리 조회 시에도 반영되었는지 확인
-            boolean exists = memberRepository.existsByNickname("testuser");
-            assertThat(exists).isFalse(); // 리포지토리 쿼리에 used='ACTIVE' 조건이 있으므로 false여야 함
+            // 리포지토리 쿼리에 used='ACTIVE' 조건이 있으므로 조회되지 않아야 함
+            assertThat(memberRepository.findByNickname("testuser")).isEmpty();
         }
     }
 

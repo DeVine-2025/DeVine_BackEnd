@@ -41,6 +41,7 @@ public class RealtimeExceptionAdvice {
         log.error("Unhandled Exception - type: {}, message: {}", ex.getClass().getName(), ex.getMessage(), ex);
         GeneralErrorReason reason = GeneralErrorReason.INTERNAL_SERVER_ERROR;
         return ResponseEntity.status(reason.getStatus())
-                .body(ApiResponse.onFailure(reason, ex.getMessage()));
+                // 예외 메시지에는 SQL, 제약 이름, 내부 ID 등이 담길 수 있어 응답에는 넣지 않고 위 로그에만 남긴다.
+                .body(ApiResponse.onFailure(reason, null));
     }
 }

@@ -151,6 +151,45 @@ class ComplaintCreateTest extends IntegrationTestSupport {
         }
 
         @Test
+        @DisplayName("신고로 가려진 프로젝트를 같은 신고자가 다시 신고하면 대상 없음이 아니라 중복 신고다")
+        void create_duplicateProjectWhileBlinded() {
+            Project project = saveProject(respondent, ProjectStatus.RECRUITING);
+            create(ComplaintTargetType.PROJECT, project.getId(), null, ComplaintReasonCode.SPAM, null);
+            assertThat(projectRepository.findById(project.getId()).orElseThrow().isHidden()).isTrue();
+
+            assertReason(() -> create(ComplaintTargetType.PROJECT, project.getId(), null, ComplaintReasonCode.SPAM, null),
+                    ComplaintErrorReason.DUPLICATE_TARGET);
+        }
+
+        @Test
+        @DisplayName("다른 회원의 신고로 가려진 프로젝트는 신고한 적 없는 회원에게 대상 없음이다")
+        void create_projectBlindedByOtherComplainant() {
+            Project project = saveProject(respondent, ProjectStatus.RECRUITING);
+            create(ComplaintTargetType.PROJECT, project.getId(), null, ComplaintReasonCode.SPAM, null);
+            Member other = saveMember("clerk_o", "other");
+
+            assertReason(() -> complaintCommandService.create(other, ComplaintReqDTO.CreateReq.builder()
+                            .targetType(ComplaintTargetType.PROJECT)
+                            .targetId(project.getId())
+                            .reasonCode(ComplaintReasonCode.SPAM)
+                            .build()),
+                    ComplaintErrorReason.TARGET_NOT_FOUND);
+        }
+
+        @Test
+        @DisplayName("이미 신고한 프로젝트라도 삭제됐으면 대상 없음이다")
+        void create_reportedThenDeletedProject() {
+            Project project = saveProject(respondent, ProjectStatus.RECRUITING);
+            create(ComplaintTargetType.PROJECT, project.getId(), null, ComplaintReasonCode.SPAM, null);
+            Project reported = projectRepository.findById(project.getId()).orElseThrow();
+            reported.delete();
+            projectRepository.saveAndFlush(reported);
+
+            assertReason(() -> create(ComplaintTargetType.PROJECT, project.getId(), null, ComplaintReasonCode.SPAM, null),
+                    ComplaintErrorReason.TARGET_NOT_FOUND);
+        }
+
+        @Test
         @DisplayName("이미 가려진 프로젝트는 볼 수 없으므로 대상 없음이다")
         void create_alreadyBlindedProject() {
             Project project = saveProject(respondent, ProjectStatus.RECRUITING);

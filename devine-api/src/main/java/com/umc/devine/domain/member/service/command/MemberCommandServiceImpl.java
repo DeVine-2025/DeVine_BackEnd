@@ -50,10 +50,13 @@ import com.umc.devine.domain.ticket.service.command.ReportCreditCommandService;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -73,6 +76,9 @@ import java.util.stream.Collectors;
 @Transactional
 public class MemberCommandServiceImpl implements MemberCommandService {
 
+    private static final String MEMBER_NICKNAME_UNIQUE_CONSTRAINT = "uk_member_nickname";
+    private static final String MEMBER_CLERK_ID_UNIQUE_CONSTRAINT = "uk_member_clerk_id";
+
     private final MemberRepository memberRepository;
     private final MemberCategoryRepository memberCategoryRepository;
     private final CategoryRepository categoryRepository;
@@ -91,11 +97,12 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     private final ReportCreditCommandService reportCreditCommandService;
     private final EmailHasher emailHasher;
     private final MemberRestrictionRepository memberRestrictionRepository;
+    private final TransactionTemplate transactionTemplate;
 
     @Override
     public MemberResDTO.SignupResultDTO signup(ClerkPrincipal principal, MemberReqDTO.SignupDTO dto) {
-        // 1. 이미 가입된 회원인지 확인
-        if (memberRepository.existsByClerkId(principal.getClerkId())) {
+        // 1. 이미 가입된 회원인지 확인. 정지·탈퇴 대기·강제탈퇴 확정 회원도 clerkId를 유지하므로 DB 제약과 같이 상태와 무관하게 확인한다.
+        if (memberRepository.existsByClerkIdInAnyStatus(principal.getClerkId())) {
             throw new MemberException(MemberErrorReason.ALREADY_REGISTERED);
         }
 
@@ -104,6 +111,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
                 .ifPresent(hash -> {
                     throw new MemberException(MemberErrorReason.RESTRICTED_FROM_SIGNUP);
                 });
+
+        validateNicknameNotTaken(dto.nickname());
 
         // 2. 프로필 이미지 검증 (선택사항)
         validateProfileImage(dto.imageUrl());
@@ -143,7 +152,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
         // 6. Member 생성 및 저장
         Member member = MemberConverter.toMember(dto, principal);
-        memberRepository.save(member);
+        saveWithUniqueCheck(member);
 
         // 7. 약관 동의 저장
         List<MemberAgreement> agreements = MemberConverter.toMemberAgreements(member, allTerms, dto.agreements());
@@ -178,13 +187,13 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     }
 
     @Override
-    public MemberResDTO.MemberProfileDTO updateMember(Member member, MemberReqDTO.UpdateMemberDTO dto) {
+    public MemberResDTO.MemberProfileDTO updateMember(Member currentMember, MemberReqDTO.UpdateMemberDTO dto) {
+        Member member = findManagedMember(currentMember);
 
         // 닉네임 중복 검증
-        if (dto.nickname() != null && !dto.nickname().equals(member.getNickname())) {
-            if (memberRepository.existsByNickname(dto.nickname())) {
-                throw new MemberException(MemberErrorReason.NICKNAME_DUPLICATED);
-            }
+        boolean nicknameChanged = dto.nickname() != null && !dto.nickname().equals(member.getNickname());
+        if (nicknameChanged) {
+            validateNicknameNotTaken(dto.nickname());
         }
 
         // 프로필 이미지 검증
@@ -198,6 +207,11 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         java.util.Optional.ofNullable(dto.mainType()).ifPresent(member::updateMainType);
         java.util.Optional.ofNullable(dto.disclosure()).ifPresent(member::updateDisclosure);
         java.util.Optional.ofNullable(dto.proposalAlarm()).ifPresent(member::updateProposalAlarm);
+
+        // 닉네임 UPDATE를 여기서 실행해 유니크 위반을 메서드 안에서 잡는다. 커밋 시점까지 미루면 변환할 수 없다.
+        if (nicknameChanged) {
+            saveWithUniqueCheck(member);
+        }
 
         // 카테고리 업데이트 (orphanRemoval + flush로 DELETE 후 INSERT 보장)
         if (dto.domains() != null) {
@@ -330,17 +344,37 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         return savedUsername;
     }
 
+    /**
+     * 외부 API(Clerk, GitHub) 호출은 트랜잭션 밖에서 하고, 레포 저장과 페이지 조회만 짧은 트랜잭션에서 처리한다.
+     * SUPPORTS라 컨트롤러에서 호출되면 트랜잭션 없이 실행되어 외부 API 응답을 기다리는 동안 DB 커넥션을 잡지 않는다.
+     * username은 조회 직후 레포지토리 메서드의 트랜잭션에서 컬럼 단위 쿼리로 저장한다. 다른 컬럼을 덮어쓰지 않고, 이후 레포 조회나 저장이 실패해도 남는다.
+     * 같은 클래스 내부 호출은 프록시를 거치지 않아 @Transactional이 적용되지 않으므로 TransactionTemplate을 쓴다.
+     */
     @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
     public PagedResponse<MemberResDTO.GitRepoDTO> syncGitHubRepositories(Member member, MemberReqDTO.GitRepoSyncDTO dto) {
-        // GitHub username이 없으면 저장
+        // GitHub username이 없으면 조회해서 저장
         if (member.getGithubUsername() == null) {
-            Map<String, Object> userInfo = gitHubService.getUserInfo(member.getClerkId());
-            String githubUsername = (String) userInfo.get("login");
-            member.updateGithubUsername(githubUsername);
+            String githubUsername = (String) gitHubService.getUserInfo(member.getClerkId()).get("login");
+            if (githubUsername != null) {
+                memberRepository.updateGithubUsername(member.getId(), githubUsername);
+            }
         }
 
         List<GitHubRepositoryDTO> githubRepos = gitHubService.getContributedRepositories(member.getClerkId());
 
+        return transactionTemplate.execute(status -> saveGitRepos(member, githubRepos, dto));
+    }
+
+    /**
+     * 반드시 트랜잭션 안에서 호출한다. 기존 레포의 설명 갱신이 dirty checking에 의존한다.
+     * member는 DETACHED 상태일 수 있어 쿼리 파라미터와 FK 참조로만 쓴다.
+     */
+    private PagedResponse<MemberResDTO.GitRepoDTO> saveGitRepos(
+            Member member,
+            List<GitHubRepositoryDTO> githubRepos,
+            MemberReqDTO.GitRepoSyncDTO dto
+    ) {
         // 기존 레포를 한 번에 조회하여 Map으로 변환 (gitUrl -> GitRepoUrl)
         Map<String, GitRepoUrl> existingRepos = gitRepoUrlRepository.findAllByMember(member).stream()
                 .collect(Collectors.toMap(GitRepoUrl::getGitUrl, Function.identity()));
@@ -383,6 +417,48 @@ public class MemberCommandServiceImpl implements MemberCommandService {
                 .collect(Collectors.toList());
 
         return PagedResponse.of(repoPage, repoDTOs);
+    }
+
+    // 탈퇴 전까지는 정지·탈퇴 대기 회원도 닉네임을 유지하므로 DB 제약과 같이 상태와 무관하게 확인한다.
+    private void validateNicknameNotTaken(String nickname) {
+        if (memberRepository.existsByNicknameInAnyStatus(nickname)) {
+            throw new MemberException(MemberErrorReason.NICKNAME_DUPLICATED);
+        }
+    }
+
+    // 같은 닉네임이나 같은 계정으로 동시에 요청하면 둘 다 사전 검사를 통과할 수 있다.
+    // 이때 유일 제약에 걸린 쪽도 사전 검사와 같은 오류(닉네임 400, 가입 여부 409)로 응답한다.
+    // 그 밖의 제약 위반은 중복이 아니므로 그대로 던진다.
+    private void saveWithUniqueCheck(Member member) {
+        try {
+            memberRepository.saveAndFlush(member);
+        } catch (DataIntegrityViolationException e) {
+            MemberErrorReason reason = findDuplicateReason(e).orElseThrow(() -> e);
+            throw new MemberException(reason);
+        }
+    }
+
+    private Optional<MemberErrorReason> findDuplicateReason(DataIntegrityViolationException e) {
+        if (!(e.getCause() instanceof ConstraintViolationException violation)) {
+            return Optional.empty();
+        }
+        String constraintName = violation.getConstraintName();
+        if (MEMBER_NICKNAME_UNIQUE_CONSTRAINT.equalsIgnoreCase(constraintName)) {
+            return Optional.of(MemberErrorReason.NICKNAME_DUPLICATED);
+        }
+        if (MEMBER_CLERK_ID_UNIQUE_CONSTRAINT.equalsIgnoreCase(constraintName)) {
+            return Optional.of(MemberErrorReason.ALREADY_REGISTERED);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * @CurrentMember로 받은 회원은 트랜잭션 밖(ArgumentResolver)에서 조회돼 open-in-view=false 환경에서는 DETACHED 상태다.
+     * 회원 필드를 수정하거나 LAZY 컬렉션에 접근하려면 현재 트랜잭션의 영속성 컨텍스트에서 다시 조회해야 한다.
+     */
+    private Member findManagedMember(Member currentMember) {
+        return memberRepository.findById(currentMember.getId())
+                .orElseThrow(() -> new MemberException(MemberErrorReason.NOT_FOUND));
     }
 
     private void validateProfileImage(String imageUrl) {
