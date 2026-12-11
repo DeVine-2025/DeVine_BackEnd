@@ -50,39 +50,55 @@ runs:
 
           git pull origin main || { echo "ERROR: git pull failed"; exit 1; }
 
-          aws s3 cp s3://${{ inputs.s3-bucket }}/config/.env.${{ inputs.environment }} .env
-          if [ ! -s .env ]; then
-            echo "ERROR: .env file missing or empty after S3 download"
+          # 다운로드가 실패해도 이전 .env가 남아 통과하지 않도록 임시 파일로 받은 뒤 교체
+          rm -f .env.download
+          if ! (umask 077 && aws s3 cp "s3://${{ inputs.s3-bucket }}/config/.env.${{ inputs.environment }}" .env.download) \
+            || [ ! -s .env.download ] || ! chmod 600 .env.download || ! mv -f .env.download .env; then
+            rm -f .env.download
+            echo "ERROR: failed to download .env from S3"
             exit 1
           fi
-          chmod 600 .env
 
           IMAGE="${{ inputs.docker-image }}"
           NEW_TAG="${{ inputs.image-tag }}"
           SERVICE="${{ inputs.service-name }}"
           ENV="${{ inputs.environment }}"
 
+          [ -n "$NEW_TAG" ] || { echo "ERROR: image tag is empty"; exit 1; }
+
+          # inspect 실패가 파이프에 가려지지 않도록 변수로 받은 뒤 태그만 분리
+          container_tag() {
+            REF=$(docker inspect --format='{{.Config.Image}}' "$1" 2>/dev/null) || return 1
+            TAG=${REF##*:}
+            case "$TAG" in ""|*/*|"$REF") return 1 ;; esac
+            echo "$TAG"
+          }
+
           # 롤백 대상은 지금 실행 중인 컨테이너의 태그 (서버는 latest를 pull하지 않으므로 별칭 태그는 믿을 수 없음)
+          # 조회에 실패하면 롤백할 수 없으므로 기존 컨테이너를 건드리기 전에 중단, 조회 성공 + 결과 없음만 최초 배포로 본다
           PREV_TAG=""
-          CURRENT_ID=$(docker compose ps -q ${SERVICE})
+          CURRENT_ID=$(docker compose ps -q "${SERVICE}") || { echo "ERROR: failed to list current ${SERVICE} container"; exit 1; }
           if [ -n "$CURRENT_ID" ]; then
-            PREV_TAG=$(docker inspect --format='{{.Config.Image}}' $CURRENT_ID | sed 's/.*://')
+            PREV_TAG=$(container_tag "$CURRENT_ID") || { echo "ERROR: failed to read tag of current ${SERVICE} container"; exit 1; }
           fi
           echo "Current tag: ${PREV_TAG:-none} -> new tag: ${NEW_TAG}"
 
+          # 중지·삭제가 실패하면 이전 컨테이너가 남아 헬스 체크를 통과하므로, 실행 중인 태그까지 확인
           recreate() {
-            export DOCKER_IMAGE_TAG=$1
-            docker compose stop ${SERVICE} || true
-            docker compose rm -f ${SERVICE} || true
-            docker compose up -d ${SERVICE}
+            export DOCKER_IMAGE_TAG="$1"
+            docker compose stop "${SERVICE}" || true
+            docker compose rm -f "${SERVICE}" || true
+            docker compose up -d "${SERVICE}" || { echo "ERROR: compose up failed ($1)"; return 1; }
+            RUNNING_TAG=$(container_tag "$(docker compose ps -q "${SERVICE}")")
+            [ "$RUNNING_TAG" = "$1" ] || { echo "ERROR: running tag '${RUNNING_TAG}' is not $1"; return 1; }
           }
 
           wait_healthy() {
-            CONTAINER_ID=$(docker compose ps -q ${SERVICE})
+            CONTAINER_ID=$(docker compose ps -q "${SERVICE}")
             TIMEOUT=300
             echo "Waiting for ${SERVICE} container to be healthy..."
             while [ $TIMEOUT -gt 0 ]; do
-              STATUS=$(docker inspect --format='{{.State.Health.Status}}' $CONTAINER_ID 2>/dev/null || echo "starting")
+              STATUS=$(docker inspect --format='{{.State.Health.Status}}' "$CONTAINER_ID" 2>/dev/null || echo "starting")
               echo "Health status: $STATUS (timeout: ${TIMEOUT}s)"
               [ "$STATUS" = "healthy" ] && return 0
               [ "$STATUS" = "unhealthy" ] && return 1
@@ -93,20 +109,18 @@ runs:
           }
 
           export DOCKER_IMAGE_TAG=${NEW_TAG}
-          docker compose pull ${SERVICE} || { echo "ERROR: image pull failed (${NEW_TAG})"; exit 1; }
-          recreate ${NEW_TAG}
+          docker compose pull "${SERVICE}" || { echo "ERROR: image pull failed (${NEW_TAG})"; exit 1; }
 
-          if ! wait_healthy; then
-            echo "Health check failed, showing logs..."
-            docker compose logs --tail=100 ${SERVICE}
+          if ! recreate "${NEW_TAG}" || ! wait_healthy; then
+            echo "Deploy of ${NEW_TAG} failed, showing logs..."
+            docker compose logs --tail=100 "${SERVICE}"
             if [ -n "$PREV_TAG" ]; then
               echo "Rolling back to ${PREV_TAG}..."
-              recreate ${PREV_TAG}
-              if wait_healthy; then
+              if recreate "${PREV_TAG}" && wait_healthy; then
                 echo "Rollback to ${PREV_TAG} healthy"
               else
-                echo "ERROR: rollback to ${PREV_TAG} is also unhealthy"
-                docker compose logs --tail=100 ${SERVICE}
+                echo "ERROR: rollback to ${PREV_TAG} failed"
+                docker compose logs --tail=100 "${SERVICE}"
               fi
             else
               echo "ERROR: no running container before deploy, nothing to roll back to"
