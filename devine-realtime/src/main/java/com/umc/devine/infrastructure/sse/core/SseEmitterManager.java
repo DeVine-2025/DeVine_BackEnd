@@ -81,7 +81,7 @@ public class SseEmitterManager {
             emitter.send(SseEmitter.event()
                     .name(eventName)
                     .data(data));
-        } catch (IOException e) {
+        } catch (IOException | IllegalStateException e) {
             log.warn("SSE 전송 실패 - memberId: {}, error: {}", memberId, e.getMessage());
             removeEmitterIfMatch(memberId, emitter);
         }
@@ -106,7 +106,7 @@ public class SseEmitterManager {
             }
 
             emitter.send(builder);
-        } catch (IOException e) {
+        } catch (IOException | IllegalStateException e) {
             log.warn("SSE 전송 실패 - memberId: {}", memberId);
             removeEmitterIfMatch(memberId, emitter);
         }
@@ -136,7 +136,7 @@ public class SseEmitterManager {
                 emitter.send(SseEmitter.event()
                         .name(SseEventType.HEARTBEAT.getEventName())
                         .data(Map.of("timestamp", System.currentTimeMillis())));
-            } catch (IOException e) {
+            } catch (IOException | IllegalStateException e) {
                 log.debug("하트비트 전송 실패 - memberId: {}", memberId);
                 removeEmitterIfMatch(memberId, emitter);
             }
@@ -158,7 +158,7 @@ public class SseEmitterManager {
                         .name(eventName)
                         .data(data));
                 successCount[0]++;
-            } catch (IOException e) {
+            } catch (IOException | IllegalStateException e) {
                 log.debug("브로드캐스트 전송 실패 - memberId: {}", memberId);
                 removeEmitterIfMatch(memberId, emitter);
             }
@@ -182,7 +182,7 @@ public class SseEmitterManager {
                         .name(SseEventType.MAINTENANCE.getEventName())
                         .data("maintenance"));
                 emitter.complete();
-            } catch (IOException e) {
+            } catch (IOException | IllegalStateException e) {
                 log.debug("점검 종료 메시지 전송 실패 - memberId: {}", memberId);
             }
         });
@@ -210,7 +210,7 @@ public class SseEmitterManager {
                         .data("server shutdown"));
                 // Emitter 연결을 정상적으로 완료 처리.
                 emitter.complete();
-            } catch (IOException e) {
+            } catch (IOException | IllegalStateException e) {
                 log.warn("SSE 종료 메시지 전송 실패 - memberId: {}", memberId);
             }
         });
@@ -235,6 +235,9 @@ public class SseEmitterManager {
         emitter.onTimeout(() -> {
             log.info("SSE 타임아웃 - memberId: {}", memberId);
             cleanup.run();
+            // 여기서 완료하지 않으면 Spring이 AsyncRequestTimeoutException으로 재디스패치해
+            // 이미 시작된 스트림에 오류 응답을 쓰려다 실패한다. 타임아웃은 정상 종료로 끝낸다.
+            emitter.complete();
         });
 
         emitter.onError(e -> {
