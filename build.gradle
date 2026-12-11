@@ -58,7 +58,6 @@ subprojects {
 
     tasks.named('test') {
         useJUnitPlatform()
-        // OOM이 나면 컨텍스트 종료 대기에서 멈추지 않고 바로 실패로 끝나게 한다. (#403)
-        jvmArgs '-Duser.timezone=Asia/Seoul', '-XX:+ExitOnOutOfMemoryError'
+        jvmArgs '-Duser.timezone=Asia/Seoul'
     }
 }
