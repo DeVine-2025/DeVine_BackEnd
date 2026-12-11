@@ -75,11 +75,7 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
         // 3. 티켓 상품 유효성 검증 (트랜잭션 밖 — DB 커넥션 점유 방지)
         List<TicketProduct> ticketProducts = validateAndGetProducts(request.items());
 
-        // 3. 서버 측 금액 검증 (상품 가격 × 수량 합계 == 요청 금액, 쿠폰 적용 전 원금 기준)
         long originalAmount = calculateExpectedAmount(request.items(), ticketProducts);
-        if (!request.amount().equals(originalAmount)) {
-            throw new PaymentException(PaymentErrorReason.AMOUNT_MISMATCH);
-        }
 
         // 4. 쿠폰 검증 및 할인 계산 (트랜잭션 밖 — 1차 검증)
         List<Long> ticketProductIds = ticketProductIds(request.items());

@@ -44,9 +44,7 @@ public class PaymentReqDTO {
             @Schema(description = "주문명", example = "리포트 생성권 1개 x1")
             String orderName,
 
-            @NotNull(message = "결제 금액은 필수입니다.")
-            @Positive(message = "결제 금액은 양수여야 합니다.")
-            @Schema(description = "결제 금액 (KRW)", example = "4900")
+            @Schema(description = "사용하지 않음. 결제 금액은 서버가 items와 쿠폰으로 계산해 PortOne 실결제 금액과 비교한다", example = "4900", deprecated = true)
             Long amount,
 
             @NotEmpty(message = "구매 항목은 1개 이상이어야 합니다.")
