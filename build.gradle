@@ -58,6 +58,6 @@ subprojects {
 
     tasks.named('test') {
         useJUnitPlatform()
-        jvmArgs '-Duser.timezone=Asia/Seoul'
+        jvmArgs '-Duser.timezone=Asia/Seoul', '-XX:+ExitOnOutOfMemoryError'
     }
 }
