@@ -6,6 +6,7 @@ import com.umc.devine.domain.report.enums.ReportVisibility;
 import com.umc.devine.global.entity.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -17,6 +18,8 @@ import java.time.LocalDateTime;
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Getter
 @Table(name = "dev_report")
+// 잠그지 않는 공개 범위 변경이 읽은 시점의 상태 컬럼으로 만료·완료 처리를 덮어쓰지 않도록 바뀐 컬럼만 UPDATE한다.
+@DynamicUpdate
 public class DevReport extends BaseEntity {
 
     private static final String DEFAULT_FAILURE_MESSAGE = "리포트 생성에 실패했습니다.";

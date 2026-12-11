@@ -13,6 +13,7 @@ import com.umc.devine.domain.notification.repository.NotificationRepository;
 import com.umc.devine.domain.report.dto.ReportReqDTO;
 import com.umc.devine.domain.report.entity.DevReport;
 import com.umc.devine.domain.report.enums.ReportType;
+import com.umc.devine.domain.report.enums.ReportVisibility;
 import com.umc.devine.domain.report.repository.DevReportRepository;
 import com.umc.devine.domain.report.service.command.ReportCommandService;
 import com.umc.devine.domain.ticket.entity.MemberReportCredit;
@@ -27,8 +28,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 
@@ -63,6 +67,9 @@ class ReportPendingRecoverySchedulerTest extends IntegrationTestSupport {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @MockitoBean
     private FastApiReportClient fastApiReportClient;
@@ -138,6 +145,29 @@ class ReportPendingRecoverySchedulerTest extends IntegrationTestSupport {
 
         assertFailed(main);
         assertFailed(detail);
+        assertThat(remainingCredit(testMember)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("공개 범위 변경이 읽은 뒤 만료가 먼저 커밋돼도 실패 상태가 유지되고 생성권은 한 번만 돌아온다")
+    void visibilityUpdateDoesNotRevertExpiry() {
+        DevReport main = savePendingReport(testGitRepoUrl, ReportType.MAIN, minutesAgo(31));
+        DevReport detail = savePendingReport(testGitRepoUrl, ReportType.DETAIL, minutesAgo(31));
+        TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
+        requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            devReportRepository.findById(main.getId()).orElseThrow();
+            requiresNew.executeWithoutResult(inner ->
+                    reportCommandService.expireStalePendingReport(main.getId(), minutesAgo(30)));
+            reportCommandService.updateVisibility(testMember.getId(), main.getId(),
+                    ReportReqDTO.UpdateVisibilityReq.builder().visibility(ReportVisibility.PRIVATE).build());
+        });
+        scheduler.expireStalePendingReports();
+
+        assertFailed(main);
+        assertFailed(detail);
+        assertThat(devReportRepository.findById(main.getId()).orElseThrow().getVisibility()).isEqualTo(ReportVisibility.PRIVATE);
         assertThat(remainingCredit(testMember)).isEqualTo(1);
     }
 
