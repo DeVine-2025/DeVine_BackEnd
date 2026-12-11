@@ -41,6 +41,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -253,6 +256,50 @@ class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
         Member saved = memberRepository.findById(memberId).orElseThrow();
         assertThat(saved.getGithubUsername()).isEqualTo("osiv-octocat");
         assertThat(gitRepoUrlRepository.findAllByMember(saved)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("GitHub 레포 목록의 두 번째 페이지부터는 GitHub을 다시 조회하지 않고 저장된 레포만 반환한다")
+    void syncGitRepos_afterFirstPage_readsSavedReposWithoutCallingGitHub() throws Exception {
+        given(gitHubService.getUserInfo(CLERK_ID)).willReturn(Map.of("login", "osiv-octocat"));
+        given(gitHubService.getContributedRepositories(CLERK_ID)).willReturn(List.of(
+                GitHubRepositoryDTO.builder().name("one").htmlUrl("https://github.com/osiv/one").build(),
+                GitHubRepositoryDTO.builder().name("two").htmlUrl("https://github.com/osiv/two").build(),
+                GitHubRepositoryDTO.builder().name("three").htmlUrl("https://github.com/osiv/three").build()));
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos?page=1&size=2")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.content.length()").value(2))
+                .andExpect(jsonPath("$.result.totalElements").value(3));
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos?page=2&size=2")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.content.length()").value(1))
+                .andExpect(jsonPath("$.result.totalElements").value(3))
+                .andExpect(jsonPath("$.result.last").value(true));
+
+        verify(gitHubService, times(1)).getContributedRepositories(CLERK_ID);
+        verify(gitHubService, times(1)).getUserInfo(CLERK_ID);
+    }
+
+    @Test
+    @DisplayName("GitHub 레포 목록의 두 번째 페이지는 GitHub 조회가 불가능한 상태에서도 저장된 레포를 반환한다")
+    void syncGitRepos_afterFirstPage_succeedsEvenWhenGitHubUnavailable() throws Exception {
+        Member member = memberRepository.findById(memberId).orElseThrow();
+        gitRepoUrlRepository.save(GitRepoUrl.builder().member(member).gitUrl("https://github.com/osiv/one").build());
+        gitRepoUrlRepository.save(GitRepoUrl.builder().member(member).gitUrl("https://github.com/osiv/two").build());
+        given(gitHubService.getUserInfo(CLERK_ID)).willThrow(new AuthException(AuthErrorReason.GITHUB_API_ERROR));
+        given(gitHubService.getContributedRepositories(CLERK_ID))
+                .willThrow(new AuthException(AuthErrorReason.GITHUB_API_ERROR));
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos?page=2&size=1")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.content.length()").value(1));
+
+        verify(gitHubService, never()).getContributedRepositories(CLERK_ID);
     }
 
     @Test
