@@ -45,6 +45,7 @@ public class GitHubApiClient {
      *
      * @param accessToken GitHub OAuth Access Token
      * @return 사용자 정보 Map
+     * @throws AuthException 토큰이 철회·만료되어 GitHub이 401로 응답하면 GITHUB_TOKEN_NOT_FOUND, 그 외 실패는 GITHUB_API_ERROR
      */
     public Map<String, Object> getUserInfo(String accessToken) {
         String url = GITHUB_API_BASE_URL + "/user";
@@ -57,6 +58,10 @@ public class GitHubApiClient {
                     .header("Accept", "application/vnd.github+json")
                     .header("X-GitHub-Api-Version", "2022-11-28")
                     .retrieve()
+                    // 401은 토큰이 철회·만료된 경우라 GitHub 장애가 아니라 연동 정보 없음으로 본다
+                    .onStatus(status -> status.value() == 401, (request, response) -> {
+                        throw new AuthException(AuthErrorReason.GITHUB_TOKEN_NOT_FOUND);
+                    })
                     .onStatus(HttpStatusCode::is4xxClientError, (request, response) -> {
                         throw new AuthException(AuthErrorReason.GITHUB_API_ERROR);
                     })
@@ -259,7 +264,8 @@ public class GitHubApiClient {
         Map<String, Object> requestBody = Map.of("query", query);
 
         try {
-            Map<String, Object> response = restClient.post()
+            // 응답이 없을 때 무한정 기다리지 않도록 read timeout이 있는 클라이언트 사용
+            Map<String, Object> response = externalApiRestClient.post()
                     .uri(url)
                     .header("Authorization", "Bearer " + accessToken)
                     .header("Accept", "application/vnd.github+json")
@@ -418,7 +424,8 @@ public class GitHubApiClient {
         Map<String, Object> requestBody = Map.of("query", query);
 
         try {
-            return restClient.post()
+            // 페이지마다 호출되므로 응답이 없을 때 무한정 기다리지 않도록 read timeout이 있는 클라이언트 사용
+            return externalApiRestClient.post()
                     .uri(url)
                     .header("Authorization", "Bearer " + accessToken)
                     .header("Accept", "application/vnd.github+json")

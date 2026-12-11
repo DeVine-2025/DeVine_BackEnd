@@ -80,7 +80,9 @@ public interface MemberControllerDocs {
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "OK, 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "비공개 프로필입니다."),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "해당 회원을 찾을 수 없습니다.")
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "해당 회원을 찾을 수 없거나(MEMBER404_1), GitHub 연동 정보가 없어 username을 알 수 없습니다(MEMBER404_5)."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "GitHub username 조회 중 GitHub 토큰 조회에 실패했습니다(AUTH500_1)."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "502", description = "GitHub username 조회 중 Clerk(AUTH502_1) 또는 GitHub(AUTH502_2) API 호출에 실패했습니다.")
     })
     ApiResponse<MemberResDTO.ContributionListDTO> getContributionByNickname(
             @CurrentMember(required = false) Member viewer,

@@ -2,6 +2,7 @@ package com.umc.devine.domain.member.service.query;
 
 import com.umc.devine.domain.member.repository.MemberBlockRepository;
 import com.umc.devine.domain.auth.exception.AuthException;
+import com.umc.devine.domain.auth.exception.code.AuthErrorReason;
 import com.umc.devine.domain.category.entity.mapping.MemberCategory;
 import com.umc.devine.domain.category.enums.CategoryGenre;
 import com.umc.devine.domain.category.repository.MemberCategoryRepository;
@@ -44,6 +45,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -144,7 +146,9 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 .build();
     }
 
+    // DB를 쓰지 않고 외부 API(Clerk, GitHub)만 호출하므로 트랜잭션(DB 커넥션)을 잡지 않는다.
     @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
     public MemberResDTO.ContributionListDTO findMyContributions(Member member, LocalDate from, LocalDate to) {
         List<GitHubContributionDTO> githubContributions = gitHubService.getContributions(member.getClerkId(), from, to);
 
@@ -160,8 +164,12 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 .build();
     }
 
+    /**
+     * 외부 API(Clerk, GitHub) 호출 동안 DB 커넥션을 잡지 않도록 트랜잭션 없이 실행한다(SUPPORTS).
+     * 조회는 레포지토리 메서드 단위로 실행되고, username은 컬럼 단위 쿼리로 저장해 다른 컬럼을 덮어쓰지 않는다.
+     */
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public MemberResDTO.ContributionListDTO findContributionsByNickname(Member viewer, String nickname, LocalDate from, LocalDate to) {
         Member member = memberRepository.findByNickname(nickname)
                 .orElseThrow(() -> new MemberException(MemberErrorReason.NOT_FOUND));
@@ -174,18 +182,24 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         }
 
         // GitHub username이 없으면 Clerk API로 조회 시도
-        if (member.getGithubUsername() == null || member.getGithubUsername().isBlank()) {
+        String githubUsername = member.getGithubUsername();
+        if (githubUsername == null || githubUsername.isBlank()) {
             try {
                 Map<String, Object> userInfo = gitHubService.getUserInfo(member.getClerkId());
-                String githubUsername = (String) userInfo.get("login");
-                member.updateGithubUsername(githubUsername);
+                githubUsername = (String) userInfo.get("login");
             } catch (AuthException e) {
-                // GitHub 연동이 안 되어 있으면 에러
-                throw new MemberException(MemberErrorReason.GITHUB_USERNAME_NOT_FOUND);
+                // GitHub 연동이 안 되어 있을 때만 username 없음으로 응답. Clerk·GitHub 장애는 원래 오류 그대로 전달
+                if (e.getReason() == AuthErrorReason.GITHUB_TOKEN_NOT_FOUND) {
+                    throw new MemberException(MemberErrorReason.GITHUB_USERNAME_NOT_FOUND);
+                }
+                throw e;
+            }
+            if (githubUsername != null) {
+                memberRepository.updateGithubUsername(member.getId(), githubUsername);
             }
         }
 
-        List<GitHubContributionDTO> githubContributions = gitHubService.getContributionsByUsername(member.getGithubUsername(), from, to);
+        List<GitHubContributionDTO> githubContributions = gitHubService.getContributionsByUsername(githubUsername, from, to);
 
         List<MemberResDTO.ContributionDTO> contributions = githubContributions.stream()
                 .map(gc -> MemberResDTO.ContributionDTO.builder()
