@@ -97,16 +97,22 @@ public class PortOneClient {
             log.info("PortOne 이미 취소된 결제 — 성공으로 흡수 - paymentId: {}", paymentId);
             return fetchLatestCancellation(paymentId);
         }
+        String detail = describeFailure(cause);
         if (cause instanceof PgProviderException || cause instanceof UnknownException) {
-            log.error("PortOne 취소 결과 불명(PG/알수없음) - paymentId: {}, error: {}", paymentId, cause.getMessage());
-            return new CancelOutcome.Unknown(cause.getMessage());
+            log.error("PortOne 취소 결과 불명(PG/알수없음) - paymentId: {}, error: {}", paymentId, detail);
+            return new CancelOutcome.Unknown(detail);
         }
         if (cause instanceof CancelPaymentException) {
-            log.warn("PortOne 취소 거절 - paymentId: {}, error: {}", paymentId, cause.getMessage());
-            return new CancelOutcome.Rejected(cause.getMessage());
+            log.warn("PortOne 취소 거절 - paymentId: {}, error: {}", paymentId, detail);
+            return new CancelOutcome.Rejected(detail);
         }
-        log.error("PortOne 취소 실패(상태 불명) - paymentId: {}, error: {}", paymentId, cause.getMessage());
-        return new CancelOutcome.Unknown(cause.getMessage());
+        log.error("PortOne 취소 실패(상태 불명) - paymentId: {}, error: {}", paymentId, detail);
+        return new CancelOutcome.Unknown(detail);
+    }
+
+    static String describeFailure(Throwable cause) {
+        String type = cause.getClass().getSimpleName();
+        return cause.getMessage() != null ? type + ": " + cause.getMessage() : type;
     }
 
     /** 이미 취소된 결제의 최신 취소 내역을 조회해 Succeeded로 변환한다. 조회 실패 시 Unknown. */
