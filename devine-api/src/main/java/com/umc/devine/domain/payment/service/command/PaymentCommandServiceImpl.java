@@ -264,7 +264,9 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
         // 상품 목록 검증
         List<PaymentReqDTO.TicketPurchaseItem> items = customData.items();
         if (items == null || items.isEmpty()
-                || items.stream().anyMatch(item -> item.ticketProductId() == null || item.quantity() == null)) {
+                || items.stream().anyMatch(item -> item.ticketProductId() == null
+                        || item.quantity() == null || item.quantity() <= 0)
+                || items.stream().map(PaymentReqDTO.TicketPurchaseItem::ticketProductId).distinct().count() != items.size()) {
             log.error("웹훅: customData에 items 없음 또는 형식 오류 - paymentId: {}", portonePaymentId);
             return;
         }
