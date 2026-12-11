@@ -125,6 +125,21 @@ class ReportPendingRecoverySchedulerTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("무상분으로 만든 정체 리포트는 무상분으로 생성권을 돌려준다")
+    void expiresStalePendingReportsRefundingFreeCredit() {
+        DevReport main = savePendingReport(testGitRepoUrl, ReportType.MAIN, minutesAgo(31));
+        DevReport detail = savePendingReport(testGitRepoUrl, ReportType.DETAIL, minutesAgo(31));
+        jdbcTemplate.update("UPDATE dev_report SET credit_source = 'FREE' WHERE dev_report_id IN (?, ?)",
+                main.getId(), detail.getId());
+
+        scheduler.expireStalePendingReports();
+
+        MemberReportCredit credit = memberReportCreditRepository.findByMember(testMember).orElseThrow();
+        assertThat(credit.getFreeCount()).isEqualTo(1);
+        assertThat(credit.getPaidCount()).isZero();
+    }
+
+    @Test
     @DisplayName("기준 시각이 MAIN과 DETAIL 생성 시각 사이에 걸려도 두 리포트를 함께 정리한다")
     void expiresDetailCreatedJustAfterThreshold() {
         LocalDateTime createdBefore = minutesAgo(30);

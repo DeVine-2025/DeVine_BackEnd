@@ -5,6 +5,7 @@ import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.repository.MemberRepository;
 import com.umc.devine.domain.ticket.entity.MemberReportCredit;
+import com.umc.devine.domain.ticket.enums.CreditSource;
 import com.umc.devine.domain.ticket.exception.TicketException;
 import com.umc.devine.domain.ticket.exception.code.TicketErrorReason;
 import com.umc.devine.domain.ticket.repository.MemberReportCreditRepository;
@@ -70,6 +71,16 @@ class ReportCreditCommandServiceTest extends IntegrationTestSupport {
         }
 
         @Test
+        @DisplayName("초기 크레딧은 무상분으로 지급된다")
+        void grantsAsFreeCredits() {
+            reportCreditCommandService.initializeCredit(member);
+
+            MemberReportCredit credit = memberReportCreditRepository.findByMember(member).orElseThrow();
+            assertThat(credit.getPaidCount()).isZero();
+            assertThat(credit.getFreeCount()).isEqualTo(credit.getRemainingCount());
+        }
+
+        @Test
         @DisplayName("이미 행이 있으면 예외 없이 무시된다")
         void idempotent() {
             memberReportCreditRepository.save(MemberReportCredit.of(member, 1));
@@ -92,6 +103,31 @@ class ReportCreditCommandServiceTest extends IntegrationTestSupport {
 
             MemberReportCredit credit = memberReportCreditRepository.findByMember(member).orElseThrow();
             assertThat(credit.getRemainingCount()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("무상분이 있으면 무상분을 먼저 차감하고 FREE를 반환한다")
+        void usesFreeCreditFirst() {
+            memberReportCreditRepository.save(MemberReportCredit.of(member, 1, 1));
+
+            CreditSource source = reportCreditCommandService.useCreditAtomic(member);
+
+            MemberReportCredit credit = memberReportCreditRepository.findByMember(member).orElseThrow();
+            assertThat(source).isEqualTo(CreditSource.FREE);
+            assertThat(credit.getFreeCount()).isZero();
+            assertThat(credit.getPaidCount()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("무상분이 없으면 유료분을 차감하고 PAID를 반환한다")
+        void usesPaidCreditWhenNoFreeCredit() {
+            memberReportCreditRepository.save(MemberReportCredit.of(member, 1, 0));
+
+            CreditSource source = reportCreditCommandService.useCreditAtomic(member);
+
+            MemberReportCredit credit = memberReportCreditRepository.findByMember(member).orElseThrow();
+            assertThat(source).isEqualTo(CreditSource.PAID);
+            assertThat(credit.getPaidCount()).isZero();
         }
 
         @Test
@@ -122,6 +158,30 @@ class ReportCreditCommandServiceTest extends IntegrationTestSupport {
         }
 
         @Test
+        @DisplayName("무상분으로 차감했던 생성권은 무상분으로 돌려준다")
+        void refundsToFreeCredits() {
+            memberReportCreditRepository.save(MemberReportCredit.of(member, 0));
+
+            refundInTransaction(member, CreditSource.FREE);
+
+            MemberReportCredit credit = memberReportCreditRepository.findByMember(member).orElseThrow();
+            assertThat(credit.getFreeCount()).isEqualTo(1);
+            assertThat(credit.getPaidCount()).isZero();
+        }
+
+        @Test
+        @DisplayName("출처를 모르는 생성권은 유료분으로 돌려준다")
+        void refundsToPaidCreditsWhenSourceUnknown() {
+            memberReportCreditRepository.save(MemberReportCredit.of(member, 0));
+
+            refundInTransaction(member, null);
+
+            MemberReportCredit credit = memberReportCreditRepository.findByMember(member).orElseThrow();
+            assertThat(credit.getPaidCount()).isEqualTo(1);
+            assertThat(credit.getFreeCount()).isZero();
+        }
+
+        @Test
         @DisplayName("크레딧 행이 없으면 예외 없이 누락 처리된다")
         void noExceptionWhenNoCreditRow() {
             // 행 없음 — 예외가 발생하지 않아야 한다
@@ -147,7 +207,11 @@ class ReportCreditCommandServiceTest extends IntegrationTestSupport {
     }
 
     private void refundInTransaction(Member member) {
+        refundInTransaction(member, CreditSource.PAID);
+    }
+
+    private void refundInTransaction(Member member, CreditSource source) {
         new TransactionTemplate(transactionManager)
-                .executeWithoutResult(status -> reportCreditCommandService.refundCreditInCurrentTransaction(member));
+                .executeWithoutResult(status -> reportCreditCommandService.refundCreditInCurrentTransaction(member, source));
     }
 }

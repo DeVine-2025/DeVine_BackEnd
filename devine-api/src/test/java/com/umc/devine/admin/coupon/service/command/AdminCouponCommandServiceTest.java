@@ -465,6 +465,8 @@ class AdminCouponCommandServiceTest extends IntegrationTestSupport {
             assertThat(result.issuedCount()).isEqualTo(2);
             assertThat(memberReportCreditRepository.findByMember(m1).map(MemberReportCredit::getRemainingCount)).contains(4);
             assertThat(memberReportCreditRepository.findByMember(m2).map(MemberReportCredit::getRemainingCount)).contains(3);
+            assertThat(memberReportCreditRepository.findByMember(m1).map(MemberReportCredit::getFreeCount)).contains(3);
+            assertThat(memberReportCreditRepository.findByMember(m2).map(MemberReportCredit::getPaidCount)).contains(0);
             assertThat(memberCouponRepository.findAll())
                     .allSatisfy(mc -> assertThat(mc.getStatus()).isEqualTo(MemberCouponStatus.USED));
             Coupon reloaded = couponRepository.findById(coupon.getId()).orElseThrow();

@@ -189,6 +189,34 @@ class MemberWithdrawalPreviewCancelTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("미리보기: 유료 1개를 사서 쓴 뒤 쿠폰으로 받은 1개는 환불 대상이 아니다")
+    void preview_refund_freeCreditAfterPaidUsed() {
+        memberReportCreditRepository.save(MemberReportCredit.of(dev, 0, 1));
+        savePayment(dev, "pay_wd_paid_used", 4_900L, single(), 1, LocalDateTime.now().minusDays(3));
+
+        WithdrawalResDTO.PreviewDTO preview = queryService.getPreview(dev, principal(dev, null));
+
+        assertThat(preview.remainingCredits()).isEqualTo(1);
+        assertThat(preview.refundableCredits()).isZero();
+        assertThat(preview.nonRefundableCredits()).isEqualTo(1);
+        assertThat(preview.refundAmount()).isZero();
+    }
+
+    @Test
+    @DisplayName("미리보기: 쿠폰 1개를 먼저 쓰고 남은 유료 1개는 환불 대상이다")
+    void preview_refund_paidCreditAfterFreeUsed() {
+        memberReportCreditRepository.save(MemberReportCredit.of(dev, 1, 0));
+        savePayment(dev, "pay_wd_paid_left", 4_900L, single(), 1, LocalDateTime.now().minusDays(3));
+
+        WithdrawalResDTO.PreviewDTO preview = queryService.getPreview(dev, principal(dev, null));
+
+        assertThat(preview.remainingCredits()).isEqualTo(1);
+        assertThat(preview.refundableCredits()).isEqualTo(1);
+        assertThat(preview.nonRefundableCredits()).isZero();
+        assertThat(preview.refundAmount()).isEqualTo(4_900L);
+    }
+
+    @Test
     @DisplayName("미리보기: 관리자가 결제 전체를 환불한 건과 0원 결제는 환불 대상이 아니다")
     void preview_refund_excludesAdminRefundedAndFreePayments() {
         memberReportCreditRepository.save(MemberReportCredit.of(dev, 4));
@@ -290,6 +318,12 @@ class MemberWithdrawalPreviewCancelTest extends IntegrationTestSupport {
         assertThat(memberRepository.findByClerkIdAndUsedIn(pending.getClerkId(), allowed)).isPresent();
         assertThat(memberRepository.findByClerkIdAndUsedIn(deleted.getClerkId(), allowed)).isEmpty();
         assertThat(memberRepository.findByClerkId(suspended.getClerkId())).isEmpty();
+    }
+
+    private TicketProduct single() {
+        return ticketProductRepository.save(TicketProduct.builder()
+                .name("리포트 생성권 1개").price(4_900L).creditAmount(1).active(true)
+                .build());
     }
 
     private TicketProduct bundle() {
