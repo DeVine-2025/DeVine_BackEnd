@@ -49,7 +49,7 @@ public class RealtimeExceptionAdvice {
     public ResponseEntity<ApiResponse<String>> handleHttpMessageNotReadable(HttpMessageNotReadableException ex) {
         log.warn("[HttpMessageNotReadable] {}", ex.getMessage());
         GeneralErrorReason reason = GeneralErrorReason.BAD_REQUEST;
-        return ResponseEntity.status(reason.getStatus())
+        return failure(reason)
                 // 예외 메시지에는 파서 내부 정보와 대상 클래스 이름이 담기므로 고정 문구만 응답한다.
                 .body(ApiResponse.onFailure(reason, "요청 본문을 읽을 수 없습니다. JSON 형식을 확인해주세요."));
     }
@@ -61,7 +61,7 @@ public class RealtimeExceptionAdvice {
         String detail = String.format("요청 파라미터 '%s'의 값이 올바르지 않습니다.", ex.getName());
         log.warn("[TypeMismatch] {} - value: {}", detail, ex.getValue());
         GeneralErrorReason reason = GeneralErrorReason.BAD_REQUEST;
-        return ResponseEntity.status(reason.getStatus())
+        return failure(reason)
                 .body(ApiResponse.onFailure(reason, detail));
     }
 
@@ -71,7 +71,7 @@ public class RealtimeExceptionAdvice {
         log.warn("[MethodNotSupported] method: {}, supported: {}", ex.getMethod(), ex.getSupportedHttpMethods());
         GeneralErrorReason reason = GeneralErrorReason.METHOD_NOT_ALLOWED;
         Set<HttpMethod> supported = ex.getSupportedHttpMethods();
-        ResponseEntity.BodyBuilder response = ResponseEntity.status(reason.getStatus());
+        ResponseEntity.BodyBuilder response = failure(reason);
         String detail = null;
         if (supported != null && !supported.isEmpty()) {
             response.allow(supported.toArray(HttpMethod[]::new));
@@ -85,7 +85,7 @@ public class RealtimeExceptionAdvice {
     public ResponseEntity<ApiResponse<Void>> handleNoResourceFound(NoResourceFoundException ex) {
         log.warn("[NoResourceFound] {} {}", ex.getHttpMethod(), ex.getResourcePath());
         GeneralErrorReason reason = GeneralErrorReason.NOT_FOUND;
-        return ResponseEntity.status(reason.getStatus())
+        return failure(reason)
                 .body(ApiResponse.onFailure(reason, null));
     }
 
@@ -101,7 +101,8 @@ public class RealtimeExceptionAdvice {
     /**
      * 오류 응답은 요청의 Accept 헤더와 무관하게 JSON으로 고정한다.
      * Content-Type을 정해 두지 않으면 Accept: text/event-stream(SSE 구독)처럼 JSON을 받지 않는
-     * 요청에서 본문 변환이 실패해, 정의된 상태 코드 대신 본문 없는 500이 나간다.
+     * 요청에서 본문 변환이 실패한다. 그러면 Spring이 아는 예외는 상태 코드만 맞고 본문이 비며,
+     * 도메인 예외처럼 Spring이 모르는 예외는 본문 없는 500이 나간다.
      */
     private static ResponseEntity.BodyBuilder failure(DomainErrorReason reason) {
         return ResponseEntity.status(reason.getStatus())
