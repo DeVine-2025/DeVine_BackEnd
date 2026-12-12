@@ -27,6 +27,9 @@ public interface PaymentRepository extends JpaRepository<Payment, Long>, Payment
     @Query("SELECT DISTINCT p FROM Payment p JOIN FETCH p.member LEFT JOIN FETCH p.transactions t LEFT JOIN FETCH t.cardDetail LEFT JOIN FETCH t.easyPayDetail WHERE p.id = :paymentId")
     Optional<Payment> findByIdWithMemberAndTransactions(@Param("paymentId") Long paymentId);
 
+    @Query("SELECT DISTINCT p FROM Payment p LEFT JOIN FETCH p.transactions t LEFT JOIN FETCH t.cardDetail LEFT JOIN FETCH t.easyPayDetail WHERE p.portonePaymentId = :portonePaymentId AND p.member = :member")
+    Optional<Payment> findByPortonePaymentIdAndMemberWithTransactions(@Param("portonePaymentId") String portonePaymentId, @Param("member") Member member);
+
     @Query("SELECT DISTINCT p FROM Payment p LEFT JOIN FETCH p.transactions t LEFT JOIN FETCH t.cardDetail LEFT JOIN FETCH t.easyPayDetail WHERE p.member = :member ORDER BY p.createdAt DESC")
     List<Payment> findAllByMemberWithTransactions(@Param("member") Member member);
 
