@@ -16,6 +16,7 @@ import com.umc.devine.domain.report.enums.ReportType;
 import com.umc.devine.domain.report.exception.ReportException;
 import com.umc.devine.domain.report.repository.DevReportRepository;
 import com.umc.devine.domain.ticket.entity.MemberReportCredit;
+import com.umc.devine.domain.ticket.enums.CreditSource;
 import com.umc.devine.domain.ticket.repository.MemberReportCreditRepository;
 import com.umc.devine.infrastructure.fastapi.FastApiReportClient;
 import com.umc.devine.support.IntegrationTestSupport;
@@ -26,8 +27,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -66,6 +69,9 @@ class ReportCommandServiceCallbackTest extends IntegrationTestSupport {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     // 비동기 FastAPI 이벤트 리스너가 실제 HTTP 호출을 시도하지 않도록 mock 처리
     @MockitoBean
@@ -106,6 +112,14 @@ class ReportCommandServiceCallbackTest extends IntegrationTestSupport {
         return devReportRepository.saveAndFlush(DevReport.builder()
                 .gitRepoUrl(testGitRepoUrl)
                 .reportType(reportType)
+                .build());
+    }
+
+    private DevReport createPendingReport(ReportType reportType, CreditSource creditSource) {
+        return devReportRepository.saveAndFlush(DevReport.builder()
+                .gitRepoUrl(testGitRepoUrl)
+                .reportType(reportType)
+                .creditSource(creditSource)
                 .build());
     }
 
@@ -423,5 +437,86 @@ class ReportCommandServiceCallbackTest extends IntegrationTestSupport {
         // then - 리포트 삭제됨
         assertThat(devReportRepository.findById(mainReport.getId())).isEmpty();
         assertThat(devReportRepository.findById(detailReport.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("handleReportDispatchFailed - 바깥 트랜잭션이 롤백되면 크레딧 환불도 롤백된다")
+    void handleReportDispatchFailed_whenOuterTransactionRollsBack_doesNotRefund() {
+        memberReportCreditRepository.saveAndFlush(MemberReportCredit.of(testMember, 0));
+        DevReport mainReport = createPendingReport(ReportType.MAIN);
+        DevReport detailReport = createPendingReport(ReportType.DETAIL);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            reportCommandService.handleReportDispatchFailed(
+                    mainReport.getId(), detailReport.getId(),
+                    testMember.getId(),
+                    testGitRepoUrl.getGitUrl(),
+                    "FastAPI 호출 실패"
+            );
+            status.setRollbackOnly();
+        });
+
+        assertThat(devReportRepository.findById(mainReport.getId())).isPresent();
+        MemberReportCredit credit = memberReportCreditRepository.findByMember(testMember).orElseThrow();
+        assertThat(credit.getRemainingCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("processCallback FAILED - 무상분으로 만든 리포트는 무상분으로 돌려준다")
+    void processCallbackFailed_refundsToFreeCredits() {
+        memberReportCreditRepository.saveAndFlush(MemberReportCredit.of(testMember, 0));
+        DevReport mainReport = createPendingReport(ReportType.MAIN, CreditSource.FREE);
+        DevReport detailReport = createPendingReport(ReportType.DETAIL, CreditSource.FREE);
+
+        reportCommandService.processCallback(ReportReqDTO.CallbackReq.builder()
+                .mainReportId(mainReport.getId())
+                .detailReportId(detailReport.getId())
+                .status(ReportReqDTO.CallbackStatus.FAILED)
+                .errorMessage("AI 서버 장애")
+                .build());
+
+        MemberReportCredit credit = memberReportCreditRepository.findByMember(testMember).orElseThrow();
+        assertThat(credit.getFreeCount()).isEqualTo(1);
+        assertThat(credit.getPaidCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("processCallback FAILED - 출처가 없는 기존 리포트는 유료분으로 돌려준다")
+    void processCallbackFailed_refundsToPaidCreditsWhenSourceUnknown() {
+        memberReportCreditRepository.saveAndFlush(MemberReportCredit.of(testMember, 0));
+        DevReport mainReport = createPendingReport(ReportType.MAIN);
+        DevReport detailReport = createPendingReport(ReportType.DETAIL);
+
+        reportCommandService.processCallback(ReportReqDTO.CallbackReq.builder()
+                .mainReportId(mainReport.getId())
+                .detailReportId(detailReport.getId())
+                .status(ReportReqDTO.CallbackStatus.FAILED)
+                .errorMessage("AI 서버 장애")
+                .build());
+
+        MemberReportCredit credit = memberReportCreditRepository.findByMember(testMember).orElseThrow();
+        assertThat(credit.getPaidCount()).isEqualTo(1);
+        assertThat(credit.getFreeCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("handleReportDispatchFailed - 무상분으로 만든 리포트는 삭제 후 무상분으로 돌려준다")
+    void handleReportDispatchFailed_refundsToFreeCredits() {
+        memberReportCreditRepository.saveAndFlush(MemberReportCredit.of(testMember, 0));
+        DevReport mainReport = createPendingReport(ReportType.MAIN, CreditSource.FREE);
+        DevReport detailReport = createPendingReport(ReportType.DETAIL, CreditSource.FREE);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                reportCommandService.handleReportDispatchFailed(
+                        mainReport.getId(), detailReport.getId(),
+                        testMember.getId(),
+                        testGitRepoUrl.getGitUrl(),
+                        "FastAPI 호출 실패"
+                ));
+
+        assertThat(devReportRepository.findById(mainReport.getId())).isEmpty();
+        MemberReportCredit credit = memberReportCreditRepository.findByMember(testMember).orElseThrow();
+        assertThat(credit.getFreeCount()).isEqualTo(1);
+        assertThat(credit.getPaidCount()).isZero();
     }
 }

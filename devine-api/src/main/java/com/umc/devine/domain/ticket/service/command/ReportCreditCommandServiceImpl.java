@@ -1,7 +1,7 @@
 package com.umc.devine.domain.ticket.service.command;
 
 import com.umc.devine.domain.member.entity.Member;
-import com.umc.devine.domain.ticket.entity.MemberReportCredit;
+import com.umc.devine.domain.ticket.enums.CreditSource;
 import com.umc.devine.domain.ticket.exception.TicketException;
 import com.umc.devine.domain.ticket.exception.code.TicketErrorReason;
 import com.umc.devine.domain.ticket.repository.MemberReportCreditRepository;
@@ -24,34 +24,30 @@ public class ReportCreditCommandServiceImpl implements ReportCreditCommandServic
     private int initialCreditCount;
 
     @Override
-    public void useCreditAtomic(Member member) {
-        int updated = memberReportCreditRepository.useCreditByMember(member);
-        if (updated == 0) {
+    public CreditSource useCreditAtomic(Member member) {
+        CreditSource source;
+        if (memberReportCreditRepository.useFreeCreditByMember(member) == 1) {
+            source = CreditSource.FREE;
+        } else if (memberReportCreditRepository.usePaidCreditByMember(member) == 1) {
+            source = CreditSource.PAID;
+        } else {
             throw new TicketException(TicketErrorReason.INSUFFICIENT_CREDITS);
         }
-        log.info("크레딧 차감 (원자적) - memberId: {}", member.getId());
-    }
-
-    @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void refundCredit(Member member) {
-        int updated = memberReportCreditRepository.addCreditsByMember(member, 1);
-        if (updated == 0) {
-            log.error("크레딧 환불 누락 (크레딧 행 없음) — 수동 복구 필요 - memberId: {}", member.getId());
-        } else {
-            log.info("크레딧 환불 - memberId: {}", member.getId());
-        }
+        log.info("크레딧 차감 (원자적) - memberId: {}, source: {}", member.getId(), source);
+        return source;
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void refundCreditInCurrentTransaction(Member member) {
-        int updated = memberReportCreditRepository.addCreditsByMember(member, 1);
+    public void refundCreditInCurrentTransaction(Member member, CreditSource source) {
+        int updated = source == CreditSource.FREE
+                ? memberReportCreditRepository.addFreeCreditsByMember(member, 1)
+                : memberReportCreditRepository.addPaidCreditsByMember(member, 1);
         if (updated == 0) {
-            log.error("크레딧 환불 누락 (크레딧 행 없음) — 수동 복구 필요 - memberId: {}", member.getId());
+            log.error("크레딧 환불 누락 (크레딧 행 없음), 수동 복구 필요 - memberId: {}, source: {}", member.getId(), source);
             return;
         }
-        log.info("크레딧 환불 - memberId: {}", member.getId());
+        log.info("크레딧 환불 - memberId: {}, source: {}", member.getId(), source);
     }
 
     @Override

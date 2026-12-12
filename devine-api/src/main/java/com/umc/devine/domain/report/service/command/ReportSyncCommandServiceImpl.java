@@ -14,6 +14,7 @@ import com.umc.devine.domain.report.exception.ReportException;
 import com.umc.devine.domain.report.exception.code.ReportErrorReason;
 import com.umc.devine.domain.report.repository.DevReportRepository;
 import com.umc.devine.domain.techstack.service.command.DevTechstackCommandService;
+import com.umc.devine.domain.ticket.enums.CreditSource;
 import com.umc.devine.domain.ticket.service.command.ReportCreditCommandService;
 import com.umc.devine.infrastructure.fastapi.FastApiSyncReportClient;
 import com.umc.devine.infrastructure.fastapi.dto.FastApiResDto;
@@ -90,13 +91,13 @@ public class ReportSyncCommandServiceImpl implements ReportSyncCommandService {
         validateReportNotExists(request.gitRepoId());
 
         Member member = gitRepoUrl.getMember();
-        reportCreditCommandService.useCreditAtomic(member);
+        CreditSource creditSource = reportCreditCommandService.useCreditAtomic(member);
 
-        DevReport mainReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.MAIN));
-        DevReport detailReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.DETAIL));
+        DevReport mainReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.MAIN, creditSource));
+        DevReport detailReport = saveReportWithDuplicateCheck(ReportConverter.toReport(gitRepoUrl, ReportType.DETAIL, creditSource));
 
         return new PreparedReports(mainReport.getId(), detailReport.getId(),
-                member.getId(), gitRepoUrl.getGitUrl(), member.getClerkId());
+                member.getId(), gitRepoUrl.getGitUrl(), member.getClerkId(), creditSource);
     }
 
     private ReportContents extractContents(FastApiResDto.ReportGenerationSyncRes response) {
@@ -120,10 +121,15 @@ public class ReportSyncCommandServiceImpl implements ReportSyncCommandService {
 
     private ReportResDTO.CreateReportSyncRes completeReports(
             PreparedReports prepared, ReportContents contents, List<String> techstacks) {
-        DevReport mainReport = devReportRepository.findByIdWithMember(prepared.mainReportId())
+        DevReport mainReport = devReportRepository.findByIdWithMemberForUpdate(prepared.mainReportId())
                 .orElseThrow(() -> new ReportException(ReportErrorReason.REPORT_NOT_FOUND));
-        DevReport detailReport = devReportRepository.findById(prepared.detailReportId())
+        DevReport detailReport = devReportRepository.findByIdWithMemberForUpdate(prepared.detailReportId())
                 .orElseThrow(() -> new ReportException(ReportErrorReason.REPORT_NOT_FOUND));
+
+        // 응답을 기다리는 사이 정체 리포트 정리로 실패 처리됐으면 완료하지 않는다.
+        if (!mainReport.isInProgress() || !detailReport.isInProgress()) {
+            throw new ReportException(ReportErrorReason.REPORT_GENERATION_FAILED);
+        }
 
         mainReport.completeReport(contents.main().toString());
         detailReport.completeReport(contents.detail().toString());
@@ -143,7 +149,8 @@ public class ReportSyncCommandServiceImpl implements ReportSyncCommandService {
             return;
         }
 
-        reportCreditCommandService.refundCreditInCurrentTransaction(memberRepository.getReferenceById(prepared.memberId()));
+        reportCreditCommandService.refundCreditInCurrentTransaction(
+                memberRepository.getReferenceById(prepared.memberId()), prepared.creditSource());
     }
 
     private void validateGitRepoOwnership(GitRepoUrl gitRepoUrl, Long memberId) {
@@ -173,7 +180,8 @@ public class ReportSyncCommandServiceImpl implements ReportSyncCommandService {
         }
     }
 
-    private record PreparedReports(Long mainReportId, Long detailReportId, Long memberId, String gitUrl, String clerkId) {}
+    private record PreparedReports(Long mainReportId, Long detailReportId, Long memberId, String gitUrl, String clerkId,
+                                   CreditSource creditSource) {}
 
     private record ReportContents(JsonNode main, JsonNode detail) {}
 }

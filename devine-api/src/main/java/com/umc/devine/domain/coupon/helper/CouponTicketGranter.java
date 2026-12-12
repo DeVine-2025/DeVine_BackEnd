@@ -33,7 +33,7 @@ public class CouponTicketGranter {
         int count = Math.toIntExact(coupon.getDiscountValue());
         members.forEach(member -> memberReportCreditRepository.insertIfNotExists(member.getId(), 0));
 
-        int updated = memberReportCreditRepository.addCreditsByMembers(members, count);
+        int updated = memberReportCreditRepository.addFreeCreditsByMembers(members, count);
         if (updated != members.size()) {
             log.error("[CouponTicket] 생성권 지급 행 수 불일치 - couponId: {}, expected: {}, updated: {}",
                     coupon.getId(), members.size(), updated);
