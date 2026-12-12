@@ -134,7 +134,8 @@ class MemberGithubLinkStatusCommitTest extends IntegrationTestSupport {
     void githubHangs_fallsBackToSavedUsernameWithinTimeout() throws Exception {
         int port = hangingServerPort();
         // 운영 RestClient 빈의 설정(타임아웃 포함)을 그대로 유지한 채 목적지만 로컬 서버로 바꾼다
-        GitHubApiClient real = new GitHubApiClient(redirect(restClient, port), redirect(externalApiRestClient, port));
+        RestClient external = redirect(externalApiRestClient, port);
+        GitHubApiClient real = new GitHubApiClient(redirect(restClient, port), external, timeout -> external, 10_000, 20_000);
         given(clerkApiClient.findGitHubToken(CLERK_ID)).willReturn(Optional.of(new ClerkApiClient.GitHubToken("tok", ACCOUNT_ID)));
         given(clerkApiClient.findGitHubUsername(CLERK_ID, ACCOUNT_ID)).willReturn(Optional.empty());
         given(gitHubApiClient.getUserInfo("tok")).willAnswer(inv -> real.getUserInfo("tok"));
