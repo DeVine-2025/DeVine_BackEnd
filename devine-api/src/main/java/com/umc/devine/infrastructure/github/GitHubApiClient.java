@@ -432,6 +432,10 @@ public class GitHubApiClient {
         } catch (AuthException e) {
             throw e;
         } catch (Exception e) {
+            // 남은 시간만큼 줄인 타임아웃으로 요청이 끝난 경우. 일반 GitHub 장애와 구분되도록 따로 남긴다
+            if (nanoClock.getAsLong() - deadlineNanos >= 0) {
+                log.warn("[GitHub 레포 조회] 전체 조회 제한 시간 초과: limit={}ms", repoFetchTimeout.toMillis(), e);
+            }
             throw new AuthException(AuthErrorReason.GITHUB_API_ERROR);
         }
     }

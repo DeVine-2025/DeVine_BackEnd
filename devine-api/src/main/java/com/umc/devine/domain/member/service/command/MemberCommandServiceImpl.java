@@ -66,6 +66,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -366,9 +367,21 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             }
         }
 
-        List<GitHubRepositoryDTO> githubRepos = gitHubService.getContributedRepositories(member.getClerkId());
+        List<GitHubRepositoryDTO> githubRepos = fetchGitHubRepositories(member);
 
         return transactionTemplate.execute(status -> saveGitRepos(member, githubRepos, dto));
+    }
+
+    // 조회 실패(시간 초과 포함)가 같은 회원에게 반복되는지 볼 수 있도록 회원과 소요 시간을 남긴다
+    private List<GitHubRepositoryDTO> fetchGitHubRepositories(Member member) {
+        long startedAt = System.nanoTime();
+        try {
+            return gitHubService.getContributedRepositories(member.getClerkId());
+        } catch (AuthException e) {
+            log.warn("[GitHub 레포 동기화] 레포 조회 실패: memberId={}, code={}, elapsed={}ms",
+                    member.getId(), e.getReason().getCode(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt));
+            throw e;
+        }
     }
 
     /**
