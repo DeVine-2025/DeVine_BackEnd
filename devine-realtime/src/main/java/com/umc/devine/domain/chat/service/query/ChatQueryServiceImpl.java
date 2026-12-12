@@ -15,6 +15,7 @@ import com.umc.devine.domain.complaint.entity.Complaint;
 import com.umc.devine.domain.complaint.enums.ComplaintTargetType;
 import com.umc.devine.domain.complaint.repository.ComplaintRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
@@ -101,12 +102,14 @@ public class ChatQueryServiceImpl implements ChatQueryService {
 
         LocalDateTime leftAt = room.getLeftAt(memberId);
 
+        // 목록은 최신순 고정이다. 요청의 sort를 쿼리에 넘기면 엔티티에 없는 필드에서 쿼리 해석이 실패한다.
+        Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
         Slice<ChatMessage> messages;
         if (leftAt == null) {
-            messages = chatMessageRepository.findByChatRoomIdOrderByCreatedAtDesc(roomId, pageable);
+            messages = chatMessageRepository.findByChatRoomIdOrderByCreatedAtDesc(roomId, unsorted);
         } else {
             messages = chatMessageRepository.findByChatRoomIdAndCreatedAtAfterOrderByCreatedAtDesc(
-                    roomId, leftAt, pageable);
+                    roomId, leftAt, unsorted);
         }
 
         Set<Long> reportedByViewer = findReportedByViewer(memberId,
