@@ -9,6 +9,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.support.HttpRequestWrapper;
@@ -31,11 +35,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 /** getContributedRepositories의 전체 조회 제한 시간 검증 */
+@ExtendWith(OutputCaptureExtension.class)
 class GitHubApiClientRepoFetchDeadlineTest {
 
+    private static final String TIMEOUT_LOG = "전체 조회 제한 시간 초과";
     private static final String GRAPHQL_URL = "https://api.github.com/graphql";
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration REPO_FETCH_TIMEOUT = Duration.ofSeconds(20);
@@ -186,8 +193,40 @@ class GitHubApiClientRepoFetchDeadlineTest {
     }
 
     @Test
+    @DisplayName("제한 시간 안에 GitHub이 오류로 응답한 경우는 시간 초과 로그를 남기지 않는다")
+    void githubErrorWithinLimit_doesNotLogTimeout(CapturedOutput output) {
+        server.expect(requestTo(GRAPHQL_URL)).andRespond(request -> {
+            nowNanos.addAndGet(Duration.ofSeconds(1).toNanos());
+            return withStatus(HttpStatus.INTERNAL_SERVER_ERROR).createResponse(request);
+        });
+
+        assertThatThrownBy(() -> client.getContributedRepositories("token"))
+                .isInstanceOfSatisfying(AuthException.class,
+                        e -> assertThat(e.getReason()).isEqualTo(AuthErrorReason.GITHUB_API_ERROR));
+
+        assertThat(output.getOut()).doesNotContain(TIMEOUT_LOG);
+    }
+
+    @Test
+    @DisplayName("마감을 넘긴 시점에 요청이 실패로 끝나면 시간 초과 로그를 남긴다")
+    void requestFailsAfterLimit_logsTimeout(CapturedOutput output) {
+        expectOwned(after(Duration.ofSeconds(19), page("repositories", "owned-1", "cursor-1")));
+        // 남은 1초만 기다리다 타임아웃으로 끝난 상황
+        server.expect(requestTo(GRAPHQL_URL)).andRespond(request -> {
+            nowNanos.addAndGet(Duration.ofSeconds(1).toNanos());
+            throw new java.net.http.HttpTimeoutException("request timed out");
+        });
+
+        assertThatThrownBy(() -> client.getContributedRepositories("token"))
+                .isInstanceOfSatisfying(AuthException.class,
+                        e -> assertThat(e.getReason()).isEqualTo(AuthErrorReason.GITHUB_API_ERROR));
+
+        assertThat(output.getOut()).contains(TIMEOUT_LOG);
+    }
+
+    @Test
     @DisplayName("응답이 멈춘 페이지가 있어도 실제 대기 시간은 전체 제한 시간을 크게 넘지 않는다")
-    void hangingPage_realWaitIsBoundedByLimit() throws Exception {
+    void hangingPage_realWaitIsBoundedByLimit(CapturedOutput output) throws Exception {
         AtomicInteger requests = new AtomicInteger();
         localServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         localServer.setExecutor(Executors.newCachedThreadPool(r -> {
@@ -229,6 +268,8 @@ class GitHubApiClientRepoFetchDeadlineTest {
 
         assertThat(requests.get()).isEqualTo(2);
         assertThat(elapsed).isLessThan(Duration.ofSeconds(5));
+        // 줄인 타임아웃으로 요청이 끝난 경우에도 시간 초과였음을 로그로 구분할 수 있다
+        assertThat(output.getOut()).contains(TIMEOUT_LOG);
     }
 
     private void expectOwned(ResponseCreator response) {

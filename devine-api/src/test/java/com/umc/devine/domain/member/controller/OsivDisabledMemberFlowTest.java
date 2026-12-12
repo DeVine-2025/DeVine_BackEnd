@@ -21,7 +21,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -60,6 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 그래서 이 클래스는 테스트 트랜잭션을 끄고(NOT_SUPPORTED) 실제 요청과 같은 트랜잭션 경계로 실행한다.
  */
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
+@ExtendWith(OutputCaptureExtension.class)
 class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
 
     private static final String CLERK_ID = "clerk_osiv_flow";
@@ -243,7 +247,7 @@ class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
 
     @Test
     @DisplayName("GitHub 레포 동기화 시 레포 조회가 실패하면 502로 응답하고 조회한 githubUsername은 DB에 남는다")
-    void syncGitRepos_keepsGithubUsernameWhenRepoFetchFails() throws Exception {
+    void syncGitRepos_keepsGithubUsernameWhenRepoFetchFails(CapturedOutput output) throws Exception {
         given(gitHubService.getUserInfo(CLERK_ID)).willReturn(Map.of("login", "osiv-octocat"));
         given(gitHubService.getContributedRepositories(CLERK_ID))
                 .willThrow(new AuthException(AuthErrorReason.GITHUB_API_ERROR));
@@ -256,6 +260,8 @@ class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
         Member saved = memberRepository.findById(memberId).orElseThrow();
         assertThat(saved.getGithubUsername()).isEqualTo("osiv-octocat");
         assertThat(gitRepoUrlRepository.findAllByMember(saved)).isEmpty();
+        // 같은 회원에게 반복되는지 볼 수 있도록 실패 로그에 회원이 남는다
+        assertThat(output.getOut()).contains("레포 조회 실패: memberId=" + memberId + ", code=AUTH502_2");
     }
 
     @Test
