@@ -221,14 +221,16 @@ class MatchingCancelControllerTest extends ControllerIntegrationTestSupport {
     @DisplayName("마감일이 지난 프로젝트라도 다른 대기 지원이 남아 있으면 마감하지 않는다")
     void cancel_otherPendingRemains_keepsDeadlinePassed() throws Exception {
         Project project = saveProject(ProjectStatus.DEADLINE_PASSED, LocalDate.now().minusDays(1));
-        savePendingApplication(project, developer);
+        Matching mine = savePendingApplication(project, developer);
         Member anotherDeveloper = saveMember("clerk_cancel_dev2", "canceldev2", MemberMainType.DEVELOPER);
-        savePendingApplication(project, anotherDeveloper);
+        Matching others = savePendingApplication(project, anotherDeveloper);
 
         mockMvc.perform(patch(CANCEL_URL, project.getId()).with(authentication(developerAuth)))
                 .andExpect(status().isOk());
 
         flushAndClear();
+        assertThat(statusOf(mine)).isEqualTo(MatchingStatus.CANCELLED);
+        assertThat(statusOf(others)).isEqualTo(MatchingStatus.PENDING);
         Project reloaded = projectRepository.findById(project.getId()).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo(ProjectStatus.DEADLINE_PASSED);
         assertThat(reloaded.getClosedAt()).isNull();

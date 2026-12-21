@@ -1,5 +1,6 @@
 package com.umc.devine.domain.bookmark.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.umc.devine.domain.bookmark.entity.Bookmark;
 import com.umc.devine.domain.bookmark.enums.BookmarkType;
 import com.umc.devine.domain.bookmark.repository.BookmarkRepository;
@@ -52,6 +53,7 @@ class BookmarkCommandControllerTest extends ControllerIntegrationTestSupport {
     @Autowired private CategoryRepository categoryRepository;
     @Autowired private BookmarkRepository bookmarkRepository;
     @Autowired private EntityManager entityManager;
+    @Autowired private ObjectMapper objectMapper;
 
     private Member me;
     private Member other;
@@ -98,6 +100,19 @@ class BookmarkCommandControllerTest extends ControllerIntegrationTestSupport {
         return body.replace('\'', '"');
     }
 
+    /**
+     * 생성에 성공하면 응답의 bookmarkId를 돌려준다.
+     * 성공 코드는 BOOKMARK201_1이지만 HTTP 상태는 200이다 (Swagger에는 201로 적혀 있다).
+     */
+    private long createBookmark(String body) throws Exception {
+        String response = mockMvc.perform(post(CREATE_URL).with(authentication(myAuth))
+                        .contentType(MediaType.APPLICATION_JSON).content(json(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("BOOKMARK201_1"))
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(response).path("result").path("bookmarkId").asLong();
+    }
+
     private void flushAndClear() {
         entityManager.flush();
         entityManager.clear();
@@ -113,16 +128,11 @@ class BookmarkCommandControllerTest extends ControllerIntegrationTestSupport {
     @Test
     @DisplayName("생성: 개발자 북마크는 닉네임으로 회원을 찾아 그 회원 ID로 저장한다")
     void create_developer_savesMemberIdFoundByNickname() throws Exception {
-        mockMvc.perform(post(CREATE_URL).with(authentication(myAuth))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json("{'targetType':'DEVELOPER','targetNickname':'bmdev'}")))
-                .andExpect(status().is2xxSuccessful())
-                .andExpect(jsonPath("$.code").value("BOOKMARK201_1"))
-                .andExpect(jsonPath("$.result.bookmarkId").isNumber());
+        long bookmarkId = createBookmark("{'targetType':'DEVELOPER','targetNickname':'bmdev'}");
 
         assertThat(bookmarksOf(me))
-                .extracting(Bookmark::getTargetType, Bookmark::getTargetId)
-                .containsExactly(tuple(BookmarkType.DEVELOPER, developer.getId()));
+                .extracting(Bookmark::getId, Bookmark::getTargetType, Bookmark::getTargetId)
+                .containsExactly(tuple(bookmarkId, BookmarkType.DEVELOPER, developer.getId()));
     }
 
     @Test
@@ -130,16 +140,11 @@ class BookmarkCommandControllerTest extends ControllerIntegrationTestSupport {
     void create_project_savesTargetId() throws Exception {
         Project project = saveProject(other);
 
-        mockMvc.perform(post(CREATE_URL).with(authentication(myAuth))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json("{'targetType':'PROJECT','targetId':" + project.getId() + "}")))
-                .andExpect(status().is2xxSuccessful())
-                .andExpect(jsonPath("$.code").value("BOOKMARK201_1"))
-                .andExpect(jsonPath("$.result.bookmarkId").isNumber());
+        long bookmarkId = createBookmark("{'targetType':'PROJECT','targetId':" + project.getId() + "}");
 
         assertThat(bookmarksOf(me))
-                .extracting(Bookmark::getTargetType, Bookmark::getTargetId)
-                .containsExactly(tuple(BookmarkType.PROJECT, project.getId()));
+                .extracting(Bookmark::getId, Bookmark::getTargetType, Bookmark::getTargetId)
+                .containsExactly(tuple(bookmarkId, BookmarkType.PROJECT, project.getId()));
     }
 
     @Test
