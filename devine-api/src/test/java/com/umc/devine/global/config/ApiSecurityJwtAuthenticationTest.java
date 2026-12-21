@@ -6,6 +6,7 @@ import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.repository.MemberRepository;
+import com.umc.devine.global.security.CustomAuthenticationEntryPoint;
 import com.umc.devine.support.ControllerIntegrationTestSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,13 +18,16 @@ import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -42,6 +46,9 @@ class ApiSecurityJwtAuthenticationTest extends ControllerIntegrationTestSupport 
 
     @MockitoBean
     private JwtDecoder jwtDecoder;
+
+    @MockitoSpyBean
+    private CustomAuthenticationEntryPoint authenticationEntryPoint;
 
     @Autowired
     private MemberRepository memberRepository;
@@ -82,6 +89,11 @@ class ApiSecurityJwtAuthenticationTest extends ControllerIntegrationTestSupport 
         return mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
     }
 
+    /** 401이 컨트롤러 예외 처리가 아니라 보안 체인의 엔트리포인트에서 나왔는지 확인한다. */
+    private void verifyRejectedByEntryPoint() throws Exception {
+        verify(authenticationEntryPoint).commence(any(), any(), any());
+    }
+
     @Nested
     @DisplayName("사용자 체인")
     class UserChain {
@@ -116,19 +128,23 @@ class ApiSecurityJwtAuthenticationTest extends ControllerIntegrationTestSupport 
         @Test
         @DisplayName("Authorization 헤더가 없으면 401과 공통 오류 응답을 받는다")
         void noAuthorizationHeader_returns401() throws Exception {
-            mockMvc.perform(get("/api/v1/members/me"))
+            // /api/v1/members/me는 GET /api/v1/members/{nickname} permitAll에 걸려 보안 체인을 그냥 통과하므로
+            // 인증이 필요한 /api/v1/auth/me로 엔트리포인트를 검증한다.
+            mockMvc.perform(get("/api/v1/auth/me"))
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.isSuccess").value(false))
                     .andExpect(jsonPath("$.code").value(UNAUTHORIZED_CODE));
+            verifyRejectedByEntryPoint();
         }
 
         @Test
         @DisplayName("디코딩에 실패하는 토큰이면 401과 공통 오류 응답을 받는다")
         void undecodableToken_returns401() throws Exception {
-            getWithBearer("/api/v1/members/me", "forged-token")
+            getWithBearer("/api/v1/auth/me", "forged-token")
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.isSuccess").value(false))
                     .andExpect(jsonPath("$.code").value(UNAUTHORIZED_CODE));
+            verifyRejectedByEntryPoint();
         }
     }
 
@@ -145,15 +161,16 @@ class ApiSecurityJwtAuthenticationTest extends ControllerIntegrationTestSupport 
         }
 
         @Test
-        @DisplayName("admin 테이블에 있는 clerkId의 JWT면 200이고 관리자 레벨이 담긴다")
+        @DisplayName("admin 테이블에 있는 clerkId의 JWT면 email이 달라도 200이고 관리자 레벨이 담긴다")
         void adminJwt_returns200WithLevel() throws Exception {
-            String token = issueToken("clerk_jwt_admin", "admin-jwt@devine.com");
+            // 판정이 sub만 쓰는지 보기 위해 email은 admin 테이블과 다르게 준다.
+            String token = issueToken("clerk_jwt_admin", "changed-email@devine.com");
 
             getWithBearer("/admin/v1/auth/me", token)
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.isSuccess").value(true))
                     .andExpect(jsonPath("$.result.clerkId").value("clerk_jwt_admin"))
-                    .andExpect(jsonPath("$.result.email").value("admin-jwt@devine.com"))
+                    .andExpect(jsonPath("$.result.email").value("changed-email@devine.com"))
                     .andExpect(jsonPath("$.result.level").value("ADMIN"));
         }
 
@@ -184,6 +201,7 @@ class ApiSecurityJwtAuthenticationTest extends ControllerIntegrationTestSupport 
             getWithBearer("/admin/v1/auth/me", "forged-token")
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.code").value(UNAUTHORIZED_CODE));
+            verifyRejectedByEntryPoint();
         }
     }
 }
