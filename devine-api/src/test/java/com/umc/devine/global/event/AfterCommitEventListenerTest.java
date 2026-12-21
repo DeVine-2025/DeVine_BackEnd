@@ -19,53 +19,80 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.Ordered;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executor;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.timeout;
-import static org.mockito.Mockito.times;
 
 /**
  * 커밋 후 비동기로 실행되는 이벤트 리스너(@Async + AFTER_COMMIT) 5종이 트랜잭션 결과에 따라 실행되는지 검증한다.
  * IntegrationTestSupport의 @Transactional은 테스트 끝에 롤백되어 리스너가 실행되지 않으므로 NOT_SUPPORTED로 끄고,
- * TransactionTemplate으로 직접 커밋/롤백한다. 리스너는 다른 스레드에서 실행되므로 Mockito timeout()으로 호출을 기다린다.
- * 각 리스너가 처음 호출하는 협력 객체만 Mock으로 두어, 그 호출 여부로 리스너 실행 여부를 판단한다.
- * 롤백 검증은 롤백 뒤 커밋한 이벤트가 처리될 때까지 기다린 다음 롤백한 이벤트가 처리되지 않았는지 확인한다.
+ * TransactionTemplate으로 직접 커밋/롤백한다.
+ * 비동기 실행기(asyncTaskExecutor)를 Mock으로 바꿔 작업이 언제 제출됐는지 기록하고, 제출된 작업은 테스트 스레드에서 직접 실행한다.
+ * 스레드 풀의 실행 순서에 기대지 않으므로 커밋 전 실행(BEFORE_COMMIT)이나 롤백 시 실행(AFTER_COMPLETION)으로 바뀌면 항상 실패한다.
  */
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class AfterCommitEventListenerTest extends IntegrationTestSupport {
 
-    private static final long WAIT_MILLIS = 5_000;
-    private static final Long COMMITTED = 1L;
-    private static final Long ROLLED_BACK = 2L;
+    private static final String COMMITTED = "커밋 완료";
+    private static final String SUBMITTED = "비동기 작업 제출";
 
     @Autowired private ApplicationEventPublisher eventPublisher;
     @Autowired private PlatformTransactionManager transactionManager;
 
+    @MockitoBean(name = "asyncTaskExecutor") private Executor asyncTaskExecutor;
+
+    // 각 리스너가 처음 호출하는 협력 객체. 제출된 작업을 실행한 뒤 이 호출로 리스너가 실행됐는지 확인한다.
     @MockitoBean private ClerkApiClient clerkApiClient;
     @MockitoBean private ProjectRepository projectRepository;
     @MockitoBean private NotificationCommandService notificationCommandService;
     @MockitoBean private EmailSender emailSender;
     @MockitoBean private OutboxTaskProcessor outboxTaskProcessor;
 
+    private final List<String> timeline = new ArrayList<>();
+    private final List<Runnable> submittedTasks = new ArrayList<>();
+
     @BeforeEach
     void setUp() {
-        // 토큰 조회에서 멈춰야 실제 GitHub·FastAPI를 호출하지 않는다. 이어지는 전송 실패 처리는 없는 리포트라 아무것도 바꾸지 않는다.
-        given(clerkApiClient.getGitHubAccessToken(anyString()))
-                .willThrow(new AuthException(AuthErrorReason.GITHUB_TOKEN_NOT_FOUND));
+        willAnswer(invocation -> {
+            timeline.add(SUBMITTED);
+            submittedTasks.add(invocation.getArgument(0));
+            return null;
+        }).given(asyncTaskExecutor).execute(any(Runnable.class));
     }
 
     private void publishAndCommit(Object event) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(status -> eventPublisher.publishEvent(event));
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            // 리스너의 커밋 후 콜백(LOWEST_PRECEDENCE)보다 먼저 불려 DB 커밋이 끝난 시점을 기록한다.
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public int getOrder() {
+                    return Ordered.HIGHEST_PRECEDENCE;
+                }
+
+                @Override
+                public void afterCommit() {
+                    timeline.add(COMMITTED);
+                }
+            });
+            eventPublisher.publishEvent(event);
+        });
     }
 
     private void publishAndRollback(Object event) {
@@ -75,119 +102,130 @@ class AfterCommitEventListenerTest extends IntegrationTestSupport {
         });
     }
 
-    private static ReportCreatedEvent reportCreated(Long id) {
+    /** 커밋이 끝난 뒤에 작업이 한 건 제출됐는지 확인하고, 그 작업을 실행한다. */
+    private void assertSubmittedAfterCommitAndRun() {
+        assertThat(timeline).containsExactly(COMMITTED, SUBMITTED);
+        submittedTasks.forEach(Runnable::run);
+    }
+
+    private void assertNothingSubmitted() {
+        assertThat(submittedTasks).isEmpty();
+    }
+
+    private static ReportCreatedEvent reportCreated() {
         return ReportCreatedEvent.builder()
-                .mainReportId(-id).detailReportId(-id - 100)
+                .mainReportId(-1L).detailReportId(-2L)
                 .gitUrl("https://github.com/devine/after-commit")
-                .clerkId("clerk_after_commit_" + id).memberId(-id)
+                .clerkId("clerk_after_commit").memberId(-1L)
                 .build();
     }
 
-    private static ProjectEmbeddingEvent projectEmbedding(Long id) {
-        return ProjectEmbeddingEvent.builder().projectId(id).content("프로젝트 소개").build();
+    private static ProjectEmbeddingEvent projectEmbedding() {
+        return ProjectEmbeddingEvent.builder().projectId(1L).content("프로젝트 소개").build();
     }
 
-    private static ReportNotificationEvent reportNotification(Long id) {
+    private static ReportNotificationEvent reportNotification() {
         return ReportNotificationEvent.builder()
-                .receiverId(10L).reportId(id).gitUrl("https://github.com/devine/after-commit").success(true)
+                .receiverId(10L).reportId(1L).gitUrl("https://github.com/devine/after-commit").success(true)
                 .build();
     }
 
-    private static EmailNotificationEvent email(Long id) {
-        return EmailNotificationEvent.builder().to("member" + id + "@example.com").subject("제목").body("본문").build();
+    private static EmailNotificationEvent email() {
+        return EmailNotificationEvent.builder().to("member@example.com").subject("제목").body("본문").build();
     }
 
     @Test
-    @DisplayName("리포트 생성 이벤트: 커밋되면 FastAPI 요청 리스너가 실행된다")
+    @DisplayName("리포트 생성 이벤트: 커밋된 뒤 FastAPI 요청 리스너가 비동기로 실행된다")
     void reportCreated_runsAfterCommit() {
-        publishAndCommit(reportCreated(COMMITTED));
+        // 토큰 조회에서 멈춰야 실제 GitHub·FastAPI를 호출하지 않는다. 이어지는 전송 실패 처리는 없는 리포트라 아무것도 바꾸지 않는다.
+        given(clerkApiClient.getGitHubAccessToken(anyString()))
+                .willThrow(new AuthException(AuthErrorReason.GITHUB_TOKEN_NOT_FOUND));
 
-        then(clerkApiClient).should(timeout(WAIT_MILLIS)).getGitHubAccessToken("clerk_after_commit_" + COMMITTED);
+        publishAndCommit(reportCreated());
+
+        assertSubmittedAfterCommitAndRun();
+        then(clerkApiClient).should().getGitHubAccessToken("clerk_after_commit");
     }
 
     @Test
     @DisplayName("리포트 생성 이벤트: 롤백되면 FastAPI 요청 리스너가 실행되지 않는다")
     void reportCreated_skippedOnRollback() {
-        publishAndRollback(reportCreated(ROLLED_BACK));
-        publishAndCommit(reportCreated(COMMITTED));
+        publishAndRollback(reportCreated());
 
-        then(clerkApiClient).should(timeout(WAIT_MILLIS)).getGitHubAccessToken("clerk_after_commit_" + COMMITTED);
-        then(clerkApiClient).should(never()).getGitHubAccessToken("clerk_after_commit_" + ROLLED_BACK);
+        assertNothingSubmitted();
+        then(clerkApiClient).should(never()).getGitHubAccessToken(anyString());
     }
 
     @Test
-    @DisplayName("프로젝트 임베딩 이벤트: 커밋되면 임베딩 요청 리스너가 실행된다")
+    @DisplayName("프로젝트 임베딩 이벤트: 커밋된 뒤 임베딩 요청 리스너가 비동기로 실행된다")
     void projectEmbedding_runsAfterCommit() {
-        publishAndCommit(projectEmbedding(COMMITTED));
+        publishAndCommit(projectEmbedding());
 
-        then(projectRepository).should(timeout(WAIT_MILLIS)).findById(COMMITTED);
+        assertSubmittedAfterCommitAndRun();
+        then(projectRepository).should().findById(1L);
     }
 
     @Test
     @DisplayName("프로젝트 임베딩 이벤트: 롤백되면 임베딩 요청 리스너가 실행되지 않는다")
     void projectEmbedding_skippedOnRollback() {
-        publishAndRollback(projectEmbedding(ROLLED_BACK));
-        publishAndCommit(projectEmbedding(COMMITTED));
+        publishAndRollback(projectEmbedding());
 
-        then(projectRepository).should(timeout(WAIT_MILLIS)).findById(COMMITTED);
-        then(projectRepository).should(never()).findById(ROLLED_BACK);
+        assertNothingSubmitted();
+        then(projectRepository).should(never()).findById(1L);
     }
 
     @Test
-    @DisplayName("리포트 알림 이벤트: 커밋되면 알림 생성 리스너가 실행된다")
+    @DisplayName("리포트 알림 이벤트: 커밋된 뒤 알림 생성 리스너가 비동기로 실행된다")
     void reportNotification_runsAfterCommit() {
-        publishAndCommit(reportNotification(COMMITTED));
+        publishAndCommit(reportNotification());
 
-        then(notificationCommandService).should(timeout(WAIT_MILLIS))
-                .create(any(NotificationType.class), any(), any(), any(), eq(COMMITTED));
+        assertSubmittedAfterCommitAndRun();
+        then(notificationCommandService).should()
+                .create(NotificationType.REPORT_COMPLETED, 10L, null, "https://github.com/devine/after-commit", 1L);
     }
 
     @Test
     @DisplayName("리포트 알림 이벤트: 롤백되면 알림 생성 리스너가 실행되지 않는다")
     void reportNotification_skippedOnRollback() {
-        publishAndRollback(reportNotification(ROLLED_BACK));
-        publishAndCommit(reportNotification(COMMITTED));
+        publishAndRollback(reportNotification());
 
-        then(notificationCommandService).should(timeout(WAIT_MILLIS))
-                .create(any(NotificationType.class), any(), any(), any(), eq(COMMITTED));
-        then(notificationCommandService).should(never())
-                .create(any(NotificationType.class), any(), any(), any(), eq(ROLLED_BACK));
+        assertNothingSubmitted();
+        then(notificationCommandService).should(never()).create(any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("이메일 이벤트: 커밋되면 메일 발송 리스너가 실행된다")
+    @DisplayName("이메일 이벤트: 커밋된 뒤 메일 발송 리스너가 비동기로 실행된다")
     void email_runsAfterCommit() {
-        publishAndCommit(email(COMMITTED));
+        publishAndCommit(email());
 
-        then(emailSender).should(timeout(WAIT_MILLIS)).send(eq("member" + COMMITTED + "@example.com"), anyString(), anyString());
+        assertSubmittedAfterCommitAndRun();
+        then(emailSender).should().send("member@example.com", "제목", "본문");
     }
 
     @Test
     @DisplayName("이메일 이벤트: 롤백되면 메일 발송 리스너가 실행되지 않는다")
     void email_skippedOnRollback() {
-        publishAndRollback(email(ROLLED_BACK));
-        publishAndCommit(email(COMMITTED));
+        publishAndRollback(email());
 
-        then(emailSender).should(timeout(WAIT_MILLIS)).send(eq("member" + COMMITTED + "@example.com"), anyString(), anyString());
-        then(emailSender).should(never()).send(eq("member" + ROLLED_BACK + "@example.com"), anyString(), anyString());
+        assertNothingSubmitted();
+        then(emailSender).should(never()).send(anyString(), anyString(), anyString());
     }
 
     @Test
-    @DisplayName("아웃박스 등록 이벤트: 커밋되면 아웃박스 처리 리스너가 실행된다")
+    @DisplayName("아웃박스 등록 이벤트: 커밋된 뒤 아웃박스 처리 리스너가 비동기로 실행된다")
     void outboxEnqueued_runsAfterCommit() {
         publishAndCommit(new OutboxTaskEnqueuedEvent());
 
-        then(outboxTaskProcessor).should(timeout(WAIT_MILLIS)).processDue();
+        assertSubmittedAfterCommitAndRun();
+        then(outboxTaskProcessor).should().processDue();
     }
 
     @Test
     @DisplayName("아웃박스 등록 이벤트: 롤백되면 아웃박스 처리 리스너가 실행되지 않는다")
     void outboxEnqueued_skippedOnRollback() {
-        // 이벤트에 구분할 값이 없으므로, 롤백 1건 + 커밋 1건 뒤 처리가 한 번만 일어났는지 본다.
         publishAndRollback(new OutboxTaskEnqueuedEvent());
-        publishAndCommit(new OutboxTaskEnqueuedEvent());
 
-        then(outboxTaskProcessor).should(timeout(WAIT_MILLIS)).processDue();
-        then(outboxTaskProcessor).should(times(1)).processDue();
+        assertNothingSubmitted();
+        then(outboxTaskProcessor).should(never()).processDue();
     }
 }
