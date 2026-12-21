@@ -71,6 +71,8 @@ class ChatLeaveRoomApiTest extends IntegrationTestSupport {
         ChatRoom staying = saveRoom(me, third);
         saveMessage(leaving, other, "나갈 방의 안 읽은 메시지");
         saveMessage(staying, third, "남을 방의 안 읽은 메시지");
+        // 메시지 수가 아니라 방 수를 세는지 구분되도록, 한 방에 안 읽은 메시지를 두 개 둔다.
+        saveMessage(staying, third, "남을 방의 안 읽은 메시지 2");
 
         roomIdsOf(me).andExpect(jsonPath("$.result.rooms[*].roomId",
                 containsInAnyOrder(leaving.getId().intValue(), staying.getId().intValue())));

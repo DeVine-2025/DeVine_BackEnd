@@ -82,6 +82,8 @@ class ChatMarkAsReadApiTest extends IntegrationTestSupport {
         // 상대가 아직 안 읽은 내 메시지는 내 안 읽은 방 수에 들어가지 않는다.
         saveMessage(readRoom, me, "내가 보낸 메시지");
         ChatMessage untouched = saveMessage(unreadRoom, third, "안 읽을 방 메시지");
+        // 메시지 수가 아니라 방 수를 세는지 구분되도록, 한 방에 안 읽은 메시지를 두 개 둔다.
+        saveMessage(unreadRoom, third, "안 읽을 방 메시지 2");
         // 내가 속하지 않은 방의 안 읽은 메시지도 세지 않는다.
         saveMessage(saveRoom(other, third), third, "다른 사람들 방 메시지");
 
