@@ -4,11 +4,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
-import java.net.http.HttpClient;
 import java.time.Duration;
 
 @Configuration
@@ -49,16 +47,13 @@ public class RestClientConfig {
     }
 
     @Bean
-    public RestClient externalApiRestClient() {
-        HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(externalApiConnectTimeout))
-                .build();
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
-        factory.setReadTimeout(Duration.ofMillis(externalApiReadTimeout));
+    public ExternalApiRestClientFactory externalApiRestClientFactory() {
+        return ExternalApiRestClientFactory.jdk(Duration.ofMillis(externalApiConnectTimeout));
+    }
 
-        return RestClient.builder()
-                .requestFactory(factory)
-                .build();
+    @Bean
+    public RestClient externalApiRestClient(ExternalApiRestClientFactory externalApiRestClientFactory) {
+        return externalApiRestClientFactory.withReadTimeout(Duration.ofMillis(externalApiReadTimeout));
     }
 
     @Bean

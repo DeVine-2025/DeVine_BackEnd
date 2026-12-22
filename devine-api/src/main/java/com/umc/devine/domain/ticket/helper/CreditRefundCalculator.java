@@ -86,5 +86,10 @@ public final class CreditRefundCalculator {
         public int nonRefundableCredits() {
             return expiredCredits + freeCredits;
         }
+
+        public Result plusFreeCredits(int credits) {
+            return new Result(remainingCredits + credits, refundableCredits, expiredCredits,
+                    freeCredits + credits, refundAmount, allocations);
+        }
     }
 }

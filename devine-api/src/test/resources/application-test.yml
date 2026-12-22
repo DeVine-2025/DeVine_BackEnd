@@ -47,6 +47,11 @@ withdrawal:
   retention-purge:
     enabled: false
 
+# 정체 리포트 정리 스케줄러가 테스트가 만든 리포트를 건드리지 않도록 cron만 끈다. 테스트는 스케줄러 메서드를 직접 부른다.
+devine:
+  report:
+    pending-recovery-cron: "-"
+
 # Thread Pool Configuration
 executor:
   async:

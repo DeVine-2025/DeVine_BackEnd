@@ -11,7 +11,6 @@ import com.umc.devine.global.security.CurrentMember;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.web.bind.annotation.*;
 
@@ -48,7 +47,7 @@ public class ChatController {
     public ApiResponse<ChatResDTO.MessageList> getMessages(
             @CurrentMember Member member,
             @PathVariable("roomId") Long roomId,
-            @PageableDefault(size = 50, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
+            @PageableDefault(size = 50) Pageable pageable
     ) {
         return ApiResponse.onSuccess(
                 ChatSuccessCode.MESSAGES_FETCHED,

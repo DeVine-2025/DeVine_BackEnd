@@ -373,7 +373,7 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
             totalCredits += product.getCreditAmount() * item.quantity();
         }
 
-        grantCredits(member, totalCredits);
+        grantCredits(member, totalCredits, payment.getAmount() > 0);
         return payment;
     }
 
@@ -387,8 +387,11 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
         }
     }
 
-    private void grantCredits(Member member, int amount) {
-        int updated = memberReportCreditRepository.addCreditsByMember(member, amount);
+    // 0원 결제는 쿠폰으로만 받은 것이라 환불 대상이 아니므로 무상분으로 지급한다.
+    private void grantCredits(Member member, int amount, boolean paid) {
+        int updated = paid
+                ? memberReportCreditRepository.addPaidCreditsByMember(member, amount)
+                : memberReportCreditRepository.addFreeCreditsByMember(member, amount);
         if (updated == 0) {
             throw new PaymentException(PaymentErrorReason.CREDIT_UPDATE_FAILED);
         }

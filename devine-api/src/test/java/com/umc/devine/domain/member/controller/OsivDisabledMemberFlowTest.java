@@ -21,7 +21,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,6 +44,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -57,6 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 그래서 이 클래스는 테스트 트랜잭션을 끄고(NOT_SUPPORTED) 실제 요청과 같은 트랜잭션 경계로 실행한다.
  */
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
+@ExtendWith(OutputCaptureExtension.class)
 class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
 
     private static final String CLERK_ID = "clerk_osiv_flow";
@@ -240,7 +247,7 @@ class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
 
     @Test
     @DisplayName("GitHub 레포 동기화 시 레포 조회가 실패하면 502로 응답하고 조회한 githubUsername은 DB에 남는다")
-    void syncGitRepos_keepsGithubUsernameWhenRepoFetchFails() throws Exception {
+    void syncGitRepos_keepsGithubUsernameWhenRepoFetchFails(CapturedOutput output) throws Exception {
         given(gitHubService.getUserInfo(CLERK_ID)).willReturn(Map.of("login", "osiv-octocat"));
         given(gitHubService.getContributedRepositories(CLERK_ID))
                 .willThrow(new AuthException(AuthErrorReason.GITHUB_API_ERROR));
@@ -253,6 +260,52 @@ class OsivDisabledMemberFlowTest extends ControllerIntegrationTestSupport {
         Member saved = memberRepository.findById(memberId).orElseThrow();
         assertThat(saved.getGithubUsername()).isEqualTo("osiv-octocat");
         assertThat(gitRepoUrlRepository.findAllByMember(saved)).isEmpty();
+        // 같은 회원에게 반복되는지 볼 수 있도록 실패 로그에 회원이 남는다
+        assertThat(output.getOut()).contains("레포 조회 실패: memberId=" + memberId + ", code=AUTH502_2");
+    }
+
+    @Test
+    @DisplayName("GitHub 레포 목록의 두 번째 페이지부터는 GitHub을 다시 조회하지 않고 저장된 레포만 반환한다")
+    void syncGitRepos_afterFirstPage_readsSavedReposWithoutCallingGitHub() throws Exception {
+        given(gitHubService.getUserInfo(CLERK_ID)).willReturn(Map.of("login", "osiv-octocat"));
+        given(gitHubService.getContributedRepositories(CLERK_ID)).willReturn(List.of(
+                GitHubRepositoryDTO.builder().name("one").htmlUrl("https://github.com/osiv/one").build(),
+                GitHubRepositoryDTO.builder().name("two").htmlUrl("https://github.com/osiv/two").build(),
+                GitHubRepositoryDTO.builder().name("three").htmlUrl("https://github.com/osiv/three").build()));
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos?page=1&size=2")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.content.length()").value(2))
+                .andExpect(jsonPath("$.result.totalElements").value(3));
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos?page=2&size=2")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.content.length()").value(1))
+                .andExpect(jsonPath("$.result.totalElements").value(3))
+                .andExpect(jsonPath("$.result.last").value(true));
+
+        verify(gitHubService, times(1)).getContributedRepositories(CLERK_ID);
+        verify(gitHubService, times(1)).getUserInfo(CLERK_ID);
+    }
+
+    @Test
+    @DisplayName("GitHub 레포 목록의 두 번째 페이지는 GitHub 조회가 불가능한 상태에서도 저장된 레포를 반환한다")
+    void syncGitRepos_afterFirstPage_succeedsEvenWhenGitHubUnavailable() throws Exception {
+        Member member = memberRepository.findById(memberId).orElseThrow();
+        gitRepoUrlRepository.save(GitRepoUrl.builder().member(member).gitUrl("https://github.com/osiv/one").build());
+        gitRepoUrlRepository.save(GitRepoUrl.builder().member(member).gitUrl("https://github.com/osiv/two").build());
+        given(gitHubService.getUserInfo(CLERK_ID)).willThrow(new AuthException(AuthErrorReason.GITHUB_API_ERROR));
+        given(gitHubService.getContributedRepositories(CLERK_ID))
+                .willThrow(new AuthException(AuthErrorReason.GITHUB_API_ERROR));
+
+        mockMvc.perform(post("/api/v1/members/me/git-repos?page=2&size=1")
+                        .with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.content.length()").value(1));
+
+        verify(gitHubService, never()).getContributedRepositories(CLERK_ID);
     }
 
     @Test
