@@ -6,6 +6,7 @@ import com.umc.devine.domain.report.dto.ReportResDTO;
 import com.umc.devine.domain.report.entity.DevReport;
 import com.umc.devine.domain.report.enums.ReportType;
 import com.umc.devine.domain.report.enums.ReportVisibility;
+import com.umc.devine.domain.ticket.enums.CreditSource;
 import com.umc.devine.global.util.GitUrlParser;
 
 import java.util.List;
@@ -14,10 +15,11 @@ public class ReportConverter {
 
     private static final String REPORT_GENERATION_REQUESTED_MESSAGE = "리포트 생성 요청이 접수되었습니다.";
 
-    public static DevReport toReport(GitRepoUrl gitRepoUrl, ReportType reportType) {
+    public static DevReport toReport(GitRepoUrl gitRepoUrl, ReportType reportType, CreditSource creditSource) {
         return DevReport.builder()
                 .gitRepoUrl(gitRepoUrl)
                 .reportType(reportType)
+                .creditSource(creditSource)
                 .visibility(ReportVisibility.PUBLIC)
                 .build();
     }

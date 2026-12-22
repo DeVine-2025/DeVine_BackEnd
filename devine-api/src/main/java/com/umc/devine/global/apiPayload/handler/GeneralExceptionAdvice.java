@@ -8,10 +8,13 @@ import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -20,6 +23,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -111,6 +115,32 @@ public class GeneralExceptionAdvice {
             detail = "허용 메서드: " + supported.stream().map(HttpMethod::name).sorted().collect(Collectors.joining(", "));
         }
         return response.body(ApiResponse.onFailure(reason, detail));
+    }
+
+    // 지원하지 않는 Content-Type (415)
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiResponse<String>> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex) {
+        List<MediaType> supported = ex.getSupportedMediaTypes();
+        log.warn("[MediaTypeNotSupported] contentType: {}, supported: {}", ex.getContentType(), supported);
+
+        GeneralErrorReason reason = GeneralErrorReason.UNSUPPORTED_MEDIA_TYPE;
+        String detail = null;
+        if (!supported.isEmpty()) {
+            detail = "지원 Content-Type: " + supported.stream().map(MediaType::toString).collect(Collectors.joining(", "));
+        }
+        return ResponseEntity.status(reason.getStatus())
+                .body(ApiResponse.onFailure(reason, detail));
+    }
+
+    // 필수 요청 헤더(@RequestHeader) 누락 (400)
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<ApiResponse<String>> handleMissingHeader(MissingRequestHeaderException ex) {
+        String detail = String.format("필수 요청 헤더 '%s'이(가) 없습니다.", ex.getHeaderName());
+        log.warn("[MissingHeader] {}", detail);
+
+        GeneralErrorReason reason = GeneralErrorReason.BAD_REQUEST;
+        return ResponseEntity.status(reason.getStatus())
+                .body(ApiResponse.onFailure(reason, detail));
     }
 
     // 필수 요청 파라미터(@RequestParam) 누락 (400)

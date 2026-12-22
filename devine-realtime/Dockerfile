@@ -16,6 +16,8 @@ RUN ./gradlew :devine-realtime:bootJar --no-daemon -x test
 
 FROM eclipse-temurin:21-jre-alpine
 
+ENV TZ=Asia/Seoul
+
 WORKDIR /app
 
 RUN apk add --no-cache curl wget

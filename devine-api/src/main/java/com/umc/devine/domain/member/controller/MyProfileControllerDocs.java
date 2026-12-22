@@ -135,7 +135,7 @@ public interface MyProfileControllerDocs {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
     );
 
-    @Operation(summary = "내 GitHub 레포지토리 목록 조회 API", description = "내 GitHub 계정에 연결된 레포지토리 목록을 동기화하고 페이지네이션된 결과를 조회합니다. 내가 소유한 레포와 기여한 레포(커밋/PR)만 가져옵니다.")
+    @Operation(summary = "내 GitHub 레포지토리 목록 조회 API", description = "내 GitHub 계정에 연결된 레포지토리 목록을 동기화하고 페이지네이션된 결과를 조회합니다. 내가 소유한 레포와 기여한 레포(커밋/PR)만 가져옵니다. GitHub 동기화는 첫 페이지(page=1) 요청에서만 실행되고, 이후 페이지는 저장된 목록만 반환합니다. GitHub 조회가 제한 시간(기본 20초)을 넘으면 502(AUTH502_2)로 실패합니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "조회 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "인증이 필요합니다."),

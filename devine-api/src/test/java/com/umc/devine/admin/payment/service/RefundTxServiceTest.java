@@ -136,6 +136,21 @@ class RefundTxServiceTest {
     }
 
     @Test
+    @DisplayName("complete: 무상분은 회수하지 않고 유료분에서만 회수")
+    void complete_revokesPaidCreditsOnly() {
+        given(paymentRefundRepository.findById(REFUND_ID)).willReturn(Optional.of(refund));
+        MemberReportCredit credit = MemberReportCredit.of(member, 2, 3);
+        given(memberReportCreditRepository.findByMemberForUpdate(member)).willReturn(Optional.of(credit));
+
+        AdminPaymentResDTO.RefundResultDTO result = refundTxService.complete(
+                REFUND_ID, new CancelOutcome.Succeeded(CANCELLATION_ID, 4900L, LocalDateTime.now(), false));
+
+        assertThat(result.revokedCredits()).isEqualTo(2);
+        assertThat(credit.getPaidCount()).isZero();
+        assertThat(credit.getFreeCount()).isEqualTo(3);
+    }
+
+    @Test
     @DisplayName("claim — 결제 완료 트랜잭션이 없으면 PG 호출 전에 거절")
     void claim_rejectsNotPaid() {
         Payment unpaid = Payment.builder()

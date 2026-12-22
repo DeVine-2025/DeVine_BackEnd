@@ -13,7 +13,6 @@ on:
       - 'gradlew'
       - '.dockerignore'
       - '.github/workflows/cd.yml'
-      - '.github/actions/deploy/**'
   workflow_dispatch:
     inputs:
       service:
@@ -80,7 +79,7 @@ jobs:
             # 파일을 다른 모듈로 옮기면 옛 경로가 빠지지 않도록 이름 변경 감지를 끈다
             CHANGED=$(git diff --no-renames --name-only "$BEFORE" "$GITHUB_SHA")
             # pipefail에서 grep -q가 일찍 끝나면 echo가 SIGPIPE로 실패할 수 있어 here-string 사용
-            if grep -qE '^(devine-core/|build\.gradle$|settings\.gradle$|gradle/|gradlew$|\.dockerignore$|\.github/workflows/cd\.yml$|\.github/actions/deploy/)' <<< "$CHANGED"; then
+            if grep -qE '^(devine-core/|build\.gradle$|settings\.gradle$|gradle/|gradlew$|\.dockerignore$|\.github/workflows/cd\.yml$)' <<< "$CHANGED"; then
               API=true; REALTIME=true
             fi
             if grep -q '^devine-api/' <<< "$CHANGED"; then API=true; fi
@@ -137,74 +136,67 @@ jobs:
           context: .
           file: devine-${{ matrix.service }}/Dockerfile
           push: true
-          tags: |
-            ${{ secrets.DOCKER_USERNAME }}/devine-${{ matrix.service }}:${{ needs.prepare.outputs.image_tag }}
-            ${{ secrets.DOCKER_USERNAME }}/devine-${{ matrix.service }}:${{ needs.prepare.outputs.environment == 'qa' && 'qa-latest' || 'latest' }}
+          tags: ${{ secrets.DOCKER_USERNAME }}/devine-${{ matrix.service }}:${{ needs.prepare.outputs.image_tag }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
+  # 운영(EC2)은 Environment prod 승인 후 OIDC + SSM으로, QA(OCI)는 Bastion으로 서버의 deploy.sh를 호출한다. 시크릿이 비어 있을 때 다른 서버로 넘어가지 않게 하는 효과도 있다
   # Flyway는 api만 실행하고 realtime은 스키마 검증만 하므로 api를 먼저 배포
   deploy-api:
     needs: [ prepare, build ]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && contains(fromJSON(needs.prepare.outputs.services), 'api') && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-      # 시크릿이 비어 있을 때 다른 서버로 넘어가지 않도록 환경별 step을 분리
-      - if: needs.prepare.outputs.environment == 'prod'
-        uses: ./.github/actions/deploy
-        with:
-          ssh-host: ${{ secrets.EC2_HOST }}
-          ssh-username: ${{ secrets.EC2_USERNAME }}
-          ssh-key: ${{ secrets.EC2_SSH_KEY }}
-          ssh-port: ${{ secrets.EC2_SSH_PORT }}
-          environment: prod
-          service-name: api
-          docker-image: ${{ secrets.DOCKER_USERNAME }}/devine-api
-          image-tag: ${{ needs.prepare.outputs.image_tag }}
-          s3-bucket: ${{ secrets.S3_BUCKET_NAME }}
-      - if: needs.prepare.outputs.environment == 'qa'
-        uses: ./.github/actions/deploy
-        with:
-          ssh-host: ${{ secrets.OCI_HOST }}
-          ssh-username: ${{ secrets.OCI_USERNAME }}
-          ssh-key: ${{ secrets.OCI_SSH_KEY }}
-          ssh-port: ${{ secrets.OCI_SSH_PORT }}
-          environment: qa
-          service-name: api
-          docker-image: ${{ secrets.DOCKER_USERNAME }}/devine-api
-          image-tag: ${{ needs.prepare.outputs.image_tag }}
-          s3-bucket: ${{ secrets.S3_BUCKET_NAME }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.environment == 'prod' && contains(fromJSON(needs.prepare.outputs.services), 'api') && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    permissions:
+      id-token: write
+      contents: read
+    uses: DeVine-2025/Devine_Deploy/.github/workflows/deploy-aws.yml@56695c3c10357c6884c6ad349cc8b4c580ce9e9a
+    with:
+      service: api
+      image-tag: ${{ needs.prepare.outputs.image_tag }}
+    # Environment prod의 secret(AWS_DEPLOY_ROLE_ARN)은 inherit로만 재사용 워크플로에 넘어간다
+    secrets: inherit
 
   deploy-realtime:
     needs: [ prepare, build, deploy-api ]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && contains(fromJSON(needs.prepare.outputs.services), 'realtime') && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.deploy-api.result == 'success' || needs.deploy-api.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.environment == 'prod' && contains(fromJSON(needs.prepare.outputs.services), 'realtime') && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.deploy-api.result == 'success' || needs.deploy-api.result == 'skipped') }}
+    permissions:
+      id-token: write
+      contents: read
+    uses: DeVine-2025/Devine_Deploy/.github/workflows/deploy-aws.yml@56695c3c10357c6884c6ad349cc8b4c580ce9e9a
+    with:
+      service: realtime
+      image-tag: ${{ needs.prepare.outputs.image_tag }}
+    # Environment prod의 secret(AWS_DEPLOY_ROLE_ARN)은 inherit로만 재사용 워크플로에 넘어간다
+    secrets: inherit
 
-    steps:
-      - uses: actions/checkout@v4
-      - if: needs.prepare.outputs.environment == 'prod'
-        uses: ./.github/actions/deploy
-        with:
-          ssh-host: ${{ secrets.EC2_HOST }}
-          ssh-username: ${{ secrets.EC2_USERNAME }}
-          ssh-key: ${{ secrets.EC2_SSH_KEY }}
-          ssh-port: ${{ secrets.EC2_SSH_PORT }}
-          environment: prod
-          service-name: realtime
-          docker-image: ${{ secrets.DOCKER_USERNAME }}/devine-realtime
-          image-tag: ${{ needs.prepare.outputs.image_tag }}
-          s3-bucket: ${{ secrets.S3_BUCKET_NAME }}
-      - if: needs.prepare.outputs.environment == 'qa'
-        uses: ./.github/actions/deploy
-        with:
-          ssh-host: ${{ secrets.OCI_HOST }}
-          ssh-username: ${{ secrets.OCI_USERNAME }}
-          ssh-key: ${{ secrets.OCI_SSH_KEY }}
-          ssh-port: ${{ secrets.OCI_SSH_PORT }}
-          environment: qa
-          service-name: realtime
-          docker-image: ${{ secrets.DOCKER_USERNAME }}/devine-realtime
-          image-tag: ${{ needs.prepare.outputs.image_tag }}
-          s3-bucket: ${{ secrets.S3_BUCKET_NAME }}
+  # QA(OCI): Bastion을 거쳐 서버의 deploy.sh를 호출한다. Devine_Deploy 워크플로는 검토된 커밋으로 고정
+  deploy-api-qa:
+    needs: [ prepare, build ]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.environment == 'qa' && contains(fromJSON(needs.prepare.outputs.services), 'api') && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    uses: DeVine-2025/Devine_Deploy/.github/workflows/deploy-oci.yml@d872d70ce847ba638b6a248750f4c39999c703c6
+    with:
+      service: api
+      image-tag: ${{ needs.prepare.outputs.image_tag }}
+    secrets:
+      OCI_CLI_USER: ${{ secrets.OCI_QA_CLI_USER }}
+      OCI_CLI_TENANCY: ${{ secrets.OCI_QA_CLI_TENANCY }}
+      OCI_CLI_FINGERPRINT: ${{ secrets.OCI_QA_CLI_FINGERPRINT }}
+      OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_QA_CLI_KEY_CONTENT }}
+      OCI_BASTION_ID: ${{ secrets.OCI_QA_BASTION_ID }}
+      OCI_DEPLOY_SSH_KEY: ${{ secrets.OCI_QA_DEPLOY_SSH_KEY }}
+      OCI_DEPLOY_KNOWN_HOSTS: ${{ secrets.OCI_QA_DEPLOY_KNOWN_HOSTS }}
+
+  deploy-realtime-qa:
+    needs: [ prepare, build, deploy-api-qa ]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.environment == 'qa' && contains(fromJSON(needs.prepare.outputs.services), 'realtime') && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.deploy-api-qa.result == 'success' || needs.deploy-api-qa.result == 'skipped') }}
+    uses: DeVine-2025/Devine_Deploy/.github/workflows/deploy-oci.yml@d872d70ce847ba638b6a248750f4c39999c703c6
+    with:
+      service: realtime
+      image-tag: ${{ needs.prepare.outputs.image_tag }}
+    secrets:
+      OCI_CLI_USER: ${{ secrets.OCI_QA_CLI_USER }}
+      OCI_CLI_TENANCY: ${{ secrets.OCI_QA_CLI_TENANCY }}
+      OCI_CLI_FINGERPRINT: ${{ secrets.OCI_QA_CLI_FINGERPRINT }}
+      OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_QA_CLI_KEY_CONTENT }}
+      OCI_BASTION_ID: ${{ secrets.OCI_QA_BASTION_ID }}
+      OCI_DEPLOY_SSH_KEY: ${{ secrets.OCI_QA_DEPLOY_SSH_KEY }}
+      OCI_DEPLOY_KNOWN_HOSTS: ${{ secrets.OCI_QA_DEPLOY_KNOWN_HOSTS }}

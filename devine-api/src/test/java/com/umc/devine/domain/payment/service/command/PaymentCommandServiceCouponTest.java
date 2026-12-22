@@ -17,6 +17,7 @@ import com.umc.devine.domain.payment.exception.PaymentException;
 import com.umc.devine.domain.payment.exception.code.PaymentErrorReason;
 import com.umc.devine.domain.payment.repository.PaymentRepository;
 import com.umc.devine.global.exception.DomainErrorReason;
+import com.umc.devine.domain.ticket.entity.MemberReportCredit;
 import com.umc.devine.domain.ticket.entity.TicketProduct;
 import com.umc.devine.domain.ticket.repository.MemberReportCreditRepository;
 import com.umc.devine.domain.ticket.repository.TicketProductRepository;
@@ -189,6 +190,9 @@ class PaymentCommandServiceCouponTest extends IntegrationTestSupport {
             PaymentResDTO.PaymentDTO result = paymentCommandService.completePayment(completeReq(4900L, null), member);
 
             assertThat(result.amount()).isEqualTo(4900L);
+            MemberReportCredit credit = memberReportCreditRepository.findByMember(member).orElseThrow();
+            assertThat(credit.getPaidCount()).isEqualTo(1);
+            assertThat(credit.getFreeCount()).isZero();
         }
 
         @Test
@@ -229,6 +233,9 @@ class PaymentCommandServiceCouponTest extends IntegrationTestSupport {
 
             assertThat(result.amount()).isZero();
             assertThat(result.paymentId()).startsWith("FREE_");
+            MemberReportCredit credit = memberReportCreditRepository.findByMember(member).orElseThrow();
+            assertThat(credit.getFreeCount()).isEqualTo(1);
+            assertThat(credit.getPaidCount()).isZero();
             verify(portOneClient, never()).getPayment(anyString());
 
             MemberCoupon reloaded = memberCouponRepository.findById(memberCoupon.getId()).orElseThrow();

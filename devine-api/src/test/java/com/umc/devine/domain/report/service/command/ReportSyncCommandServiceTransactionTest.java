@@ -164,6 +164,25 @@ class ReportSyncCommandServiceTransactionTest extends IntegrationTestSupport {
         }
 
         @Test
+        @DisplayName("무상분으로 만든 리포트가 실패하면 무상분으로 돌려준다")
+        void createReportSync_무상분으로_만든_리포트가_실패하면_무상분으로_돌려준다() {
+            jdbcTemplate.update("UPDATE member_report_credit SET paid_count = 1, free_count = 1 WHERE member_id = ?",
+                    testMember.getId());
+
+            given(fastApiSyncReportClient.requestReportGenerationSync(
+                    anyLong(), anyLong(), anyString(), anyString()))
+                    .willThrow(new RuntimeException("Connection timeout"));
+
+            assertThatThrownBy(() ->
+                    reportSyncCommandService.createReportSync(testMember.getId(), createRequest()))
+                    .isInstanceOf(ReportException.class);
+
+            MemberReportCredit credit = memberReportCreditRepository.findByMember(testMember).orElseThrow();
+            assertThat(credit.getFreeCount()).isEqualTo(1);
+            assertThat(credit.getPaidCount()).isEqualTo(1);
+        }
+
+        @Test
         @DisplayName("예상치 못한 예외 발생 시 리포트가 삭제되고 크레딧이 환불된다")
         void createReportSync_예상치못한예외시_리포트가_삭제되고_크레딧이_환불된다() {
             // given
@@ -183,6 +202,27 @@ class ReportSyncCommandServiceTransactionTest extends IntegrationTestSupport {
 
             // then - 크레딧 환불
             assertThat(remainingCredit()).isEqualTo(creditBefore);
+        }
+
+        @Test
+        @DisplayName("FastAPI 응답 전에 리포트가 만료되면 늦은 성공 응답으로 완료하지 않는다")
+        void createReportSync_응답전에_만료되면_완료하지_않는다() {
+            given(fastApiSyncReportClient.requestReportGenerationSync(
+                    anyLong(), anyLong(), anyString(), anyString()))
+                    .willAnswer(invocation -> {
+                        jdbcTemplate.update("UPDATE dev_report SET error_message = '만료' WHERE git_repo_id = ?",
+                                testGitRepoUrl.getId());
+                        return successResponse();
+                    });
+
+            assertThatThrownBy(() ->
+                    reportSyncCommandService.createReportSync(testMember.getId(), createRequest()))
+                    .isInstanceOf(ReportException.class);
+
+            assertThat(devReportRepository.findAll())
+                    .hasSize(2)
+                    .allMatch(r -> r.getCompletedAt() == null && "만료".equals(r.getErrorMessage()));
+            assertThat(remainingCredit()).isZero();
         }
 
         @Test
@@ -216,7 +256,7 @@ class ReportSyncCommandServiceTransactionTest extends IntegrationTestSupport {
             reportSyncCommandService.createReportSync(testMember.getId(), createRequest());
 
             // 크레딧 소진 때문이 아니라 중복 때문에 거절되는지 보기 위해 크레딧을 채워둔다
-            jdbcTemplate.update("UPDATE member_report_credit SET remaining_count = 1 WHERE member_id = ?",
+            jdbcTemplate.update("UPDATE member_report_credit SET paid_count = 1 WHERE member_id = ?",
                     testMember.getId());
             int creditBefore = remainingCredit();
 

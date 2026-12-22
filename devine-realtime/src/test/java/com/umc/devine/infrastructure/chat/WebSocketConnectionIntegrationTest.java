@@ -7,6 +7,7 @@ import com.umc.devine.domain.member.entity.Member;
 import com.umc.devine.domain.member.enums.MemberMainType;
 import com.umc.devine.domain.member.enums.MemberStatus;
 import com.umc.devine.domain.member.repository.MemberRepository;
+import com.umc.devine.global.exception.GeneralErrorReason;
 import com.umc.devine.infrastructure.chat.registry.WebSocketSessionRegistry;
 import com.umc.devine.support.IntegrationTestSupport;
 import org.junit.jupiter.api.AfterEach;
@@ -183,7 +184,8 @@ class WebSocketConnectionIntegrationTest extends IntegrationTestSupport {
         // 완료를 보장하지 않는다. simple broker는 RECEIPT도 지원하지 않으므로, 브로커의
         // 구독 레지스트리에서 수신자의 구독이 조회될 때까지 기다린 뒤 발신한다.
         await().atMost(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                .untilAsserted(() -> assertThat(isSubscribedInBroker(receiver, room.getId())).isTrue());
+                .untilAsserted(() -> assertThat(
+                        isSubscribedInBroker(receiver, "/queue/chat/" + room.getId() + "/messages")).isTrue());
 
         senderSession.send("/app/chat/" + room.getId() + "/send", Map.of("content", "안녕하세요"));
 
@@ -191,6 +193,38 @@ class WebSocketConnectionIntegrationTest extends IntegrationTestSupport {
         assertThat(message).isNotNull();
         assertThat(message.get("content")).isEqualTo("안녕하세요");
         assertThat(message.get("senderClerkId")).isEqualTo(sender.getClerkId());
+    }
+
+    @Test
+    @DisplayName("빈 내용을 보내면 발신자가 오류 큐로 검증 실패 코드와 필드별 안내를 받는다")
+    void sendEmptyContent_validationErrorDeliveredToSender() throws Exception {
+        StompSession senderSession = connect(sender.getClerkId());
+
+        LinkedBlockingQueue<Map<String, Object>> errors = new LinkedBlockingQueue<>();
+        senderSession.subscribe("/user/queue/errors", new StompFrameHandler() {
+            @Override
+            public Type getPayloadType(StompHeaders headers) {
+                return Map.class;
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public void handleFrame(StompHeaders headers, Object payload) {
+                errors.add((Map<String, Object>) payload);
+            }
+        });
+        await().atMost(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .untilAsserted(() -> assertThat(isSubscribedInBroker(sender, "/queue/errors")).isTrue());
+
+        senderSession.send("/app/chat/" + room.getId() + "/send", Map.of("content", ""));
+
+        Map<String, Object> error = errors.poll(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        assertThat(error).isNotNull();
+        assertThat(error.get("code")).isEqualTo(GeneralErrorReason.VALID_FAIL.getCode());
+        assertThat(error.get("error")).isEqualTo(GeneralErrorReason.VALID_FAIL.getMessage());
+        assertThat(error.get("errors")).isEqualTo(Map.of("content", "메시지는 1~1000자여야 합니다."));
+        assertThat(chatMessageRepository.findAll())
+                .noneMatch(message -> message.getChatRoom().getId().equals(room.getId()));
     }
 
     @Test
@@ -270,16 +304,16 @@ class WebSocketConnectionIntegrationTest extends IntegrationTestSupport {
     }
 
     /**
-     * simple broker가 해당 회원의 채팅방 구독을 실제로 등록했는지 확인한다.
+     * simple broker가 해당 회원의 구독을 실제로 등록했는지 확인한다.
      * /user/queue/... 구독은 "/queue/...-user{서버 세션 ID}"로 변환돼 브로커에 등록된다.
      */
-    private boolean isSubscribedInBroker(Member member, Long roomId) {
+    private boolean isSubscribedInBroker(Member member, String destination) {
         SubscriptionRegistry registry = ((SimpleBrokerMessageHandler) simpleBroker).getSubscriptionRegistry();
         return sessionRegistry.getAllSessions().entrySet().stream()
                 .filter(entry -> entry.getValue().getMemberId().equals(member.getId()))
                 .anyMatch(entry -> {
                     SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
-                    accessor.setDestination("/queue/chat/" + roomId + "/messages-user" + entry.getKey());
+                    accessor.setDestination(destination + "-user" + entry.getKey());
                     Message<byte[]> probe = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
                     return !registry.findSubscriptions(probe).isEmpty();
                 });
