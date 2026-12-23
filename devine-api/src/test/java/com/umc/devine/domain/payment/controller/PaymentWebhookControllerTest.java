@@ -11,6 +11,9 @@ import com.umc.devine.infrastructure.portone.PortOneWebhookVerifier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -28,6 +31,7 @@ import static org.mockito.Mockito.verify;
  * 올바르게 구분해서 처리하는지 검증한다. 서명 검증까지 실제 로직을 태우기 위해
  * PortOneWebhookVerifier는 Mock 대신 테스트 시크릿으로 만든 실제 인스턴스를 사용한다.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentWebhookControllerTest {
 
     private static final byte[] TEST_SECRET = "test-webhook-secret-key!".getBytes(StandardCharsets.UTF_8);
@@ -75,6 +79,21 @@ class PaymentWebhookControllerTest {
 
         assertThat(response.getIsSuccess()).isTrue();
         verify(paymentCommandService).handleWebhookPayment(PAYMENT_ID);
+    }
+
+    @Test
+    @DisplayName("재시도 가능·불가능 오류 모두 알람용 WEBHOOK_FAIL 로그를 남긴다")
+    void failures_logWebhookFailMarker(CapturedOutput output) {
+        willThrow(new PaymentException(PaymentErrorReason.CREDIT_UPDATE_FAILED))
+                .given(paymentCommandService).handleWebhookPayment(PAYMENT_ID);
+        controller.handleWebhook(webhookId, timestamp, signature, body);
+
+        willThrow(new PaymentException(PaymentErrorReason.PORTONE_API_ERROR))
+                .given(paymentCommandService).handleWebhookPayment(PAYMENT_ID);
+        assertThatThrownBy(() -> controller.handleWebhook(webhookId, timestamp, signature, body))
+                .isInstanceOf(PaymentException.class);
+
+        assertThat(output.getOut().lines().filter(line -> line.contains("WEBHOOK_FAIL")).count()).isEqualTo(2);
     }
 
     @Test

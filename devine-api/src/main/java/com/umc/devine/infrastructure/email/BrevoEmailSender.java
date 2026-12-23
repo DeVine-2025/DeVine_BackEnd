@@ -1,5 +1,7 @@
 package com.umc.devine.infrastructure.email;
 
+import com.umc.devine.global.util.LogMasks;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.web.client.RestClient;
@@ -53,9 +55,9 @@ public class BrevoEmailSender implements EmailSender {
                         throw new IllegalStateException("Brevo API error: " + response.getStatusCode());
                     })
                     .toBodilessEntity();
-            log.info("[BrevoEmailSender] 이메일 발송 성공 - to: {}", to);
+            log.info("[BrevoEmailSender] 이메일 발송 성공 - to: {}", LogMasks.email(to));
         } catch (Exception e) {
-            log.error("[BrevoEmailSender] 이메일 발송 실패 - to: {}, error: {}", to, e.getMessage());
+            log.error("[BrevoEmailSender] 이메일 발송 실패 - to: {}, error: {}", LogMasks.email(to), e.getMessage());
             throw new EmailSendException("Brevo 이메일 발송 실패", e);
         }
     }

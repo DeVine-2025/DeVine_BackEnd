@@ -59,9 +59,10 @@ public class PaymentWebhookController implements PaymentWebhookControllerDocs {
             paymentCommandService.handleWebhookPayment(webhook.data().paymentId());
         } catch (DomainException e) {
             if (e.getReason().isRetryable()) {
+                log.error("WEBHOOK_FAIL 웹훅: 일시적 오류로 재시도 요청 - paymentId: {}, error: {}", webhook.data().paymentId(), e.getMessage());
                 throw e;
             }
-            log.warn("웹훅: 결제 처리 비즈니스 오류 - paymentId: {}, error: {}", webhook.data().paymentId(), e.getMessage());
+            log.warn("WEBHOOK_FAIL 웹훅: 결제 처리 비즈니스 오류 - paymentId: {}, error: {}", webhook.data().paymentId(), e.getMessage());
         }
 
         return ApiResponse.onSuccess(PaymentSuccessCode.WEBHOOK_PROCESSED, null);

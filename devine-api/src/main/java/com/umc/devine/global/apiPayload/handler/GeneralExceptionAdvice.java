@@ -1,5 +1,7 @@
 package com.umc.devine.global.apiPayload.handler;
 
+import com.umc.devine.domain.payment.exception.PaymentException;
+import com.umc.devine.domain.payment.exception.code.PaymentErrorReason;
 import com.umc.devine.global.apiPayload.ApiResponse;
 import com.umc.devine.global.exception.DomainErrorReason;
 import com.umc.devine.global.exception.DomainException;
@@ -37,9 +39,19 @@ public class GeneralExceptionAdvice {
     public ResponseEntity<ApiResponse<Object>> handleDomainException(DomainException ex) {
         DomainErrorReason reason = ex.getReason();
         log.error("DomainException 발생 - code: {}, message: {}", reason.getCode(), reason.getMessage(), ex);
+        if (ex instanceof PaymentException && isPaymentFailure(reason)) {
+            log.error("PAYMENT_FAIL code: {}", reason.getCode());
+        }
 
         return ResponseEntity.status(reason.getStatus())
                 .body(ApiResponse.onFailure(reason, ex.getResult()));
+    }
+
+    // 알람 대상: 서버 쪽 실패(5xx)와 금액·소유자 불일치. 중복 결제 요청 같은 사용자 오류는 세지 않는다
+    private static boolean isPaymentFailure(DomainErrorReason reason) {
+        return reason.getStatus().is5xxServerError()
+                || reason == PaymentErrorReason.AMOUNT_MISMATCH
+                || reason == PaymentErrorReason.PAYMENT_OWNER_MISMATCH;
     }
 
     // 컨트롤러 메서드에서 @Valid 어노테이션을 사용하여 DTO의 유효성 검사를 수행 (400)
