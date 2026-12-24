@@ -22,21 +22,22 @@ class GeneralExceptionAdvicePaymentFailTest {
     }
 
     @Test
-    @DisplayName("결제 서버 쪽 실패와 금액·소유자 불일치는 PAYMENT_FAIL을 남긴다")
+    @DisplayName("결제 서버 쪽 실패와 소유자 불일치는 PAYMENT_FAIL을 남긴다")
     void logsServerSideAndMismatch(CapturedOutput output) {
         advice.handleDomainException(new PaymentException(PaymentErrorReason.CREDIT_UPDATE_FAILED));
         advice.handleDomainException(new PaymentException(PaymentErrorReason.PORTONE_API_ERROR));
-        advice.handleDomainException(new PaymentException(PaymentErrorReason.AMOUNT_MISMATCH));
         advice.handleDomainException(new PaymentException(PaymentErrorReason.PAYMENT_OWNER_MISMATCH));
 
-        assertThat(markers(output)).isEqualTo(4);
+        assertThat(markers(output)).isEqualTo(3);
     }
 
     @Test
-    @DisplayName("중복 결제 요청 같은 사용자 오류와 결제 밖 오류는 남기지 않는다")
+    @DisplayName("요청 금액 오류·없는 결제번호 같은 사용자 오류와 결제 밖 오류는 남기지 않는다")
     void ignoresUserErrorsAndOtherDomains(CapturedOutput output) {
         advice.handleDomainException(new PaymentException(PaymentErrorReason.ALREADY_PROCESSED_PAYMENT));
         advice.handleDomainException(new PaymentException(PaymentErrorReason.DUPLICATE_TICKET_PRODUCT));
+        advice.handleDomainException(new PaymentException(PaymentErrorReason.AMOUNT_MISMATCH));
+        advice.handleDomainException(new PaymentException(PaymentErrorReason.PORTONE_PAYMENT_NOT_FOUND));
         advice.handleDomainException(new DomainException(GeneralErrorReason.INTERNAL_SERVER_ERROR));
 
         assertThat(markers(output)).isZero();

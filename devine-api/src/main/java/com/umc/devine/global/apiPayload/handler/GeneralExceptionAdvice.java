@@ -47,10 +47,9 @@ public class GeneralExceptionAdvice {
                 .body(ApiResponse.onFailure(reason, ex.getResult()));
     }
 
-    // 알람 대상: 서버 쪽 실패(5xx)와 금액·소유자 불일치. 중복 결제 요청 같은 사용자 오류는 세지 않는다
+    // 알람 대상: 서버 쪽 실패(5xx)와 소유자 불일치. AMOUNT_MISMATCH는 요청 금액 오류에도 쓰여 실결제 불일치만 서비스에서 센다
     private static boolean isPaymentFailure(DomainErrorReason reason) {
         return reason.getStatus().is5xxServerError()
-                || reason == PaymentErrorReason.AMOUNT_MISMATCH
                 || reason == PaymentErrorReason.PAYMENT_OWNER_MISMATCH;
     }
 

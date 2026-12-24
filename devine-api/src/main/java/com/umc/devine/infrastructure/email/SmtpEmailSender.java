@@ -41,7 +41,9 @@ public class SmtpEmailSender implements EmailSender {
             mailSender.send(message);
             log.info("[SmtpEmailSender] 이메일 발송 성공 - to: {}", LogMasks.email(to));
         } catch (Exception e) {
-            log.error("[SmtpEmailSender] 이메일 발송 실패 - to: {}, error: {}", LogMasks.email(to), e.getMessage());
+            // SMTP 서버는 거부 메시지에 받는 사람 주소를 담아 보낸다
+            String error = String.valueOf(e.getMessage()).replace(String.valueOf(to), String.valueOf(LogMasks.email(to)));
+            log.error("[SmtpEmailSender] 이메일 발송 실패 - to: {}, error: {}", LogMasks.email(to), error);
             throw new EmailSendException("SMTP 이메일 발송 실패", e);
         }
     }

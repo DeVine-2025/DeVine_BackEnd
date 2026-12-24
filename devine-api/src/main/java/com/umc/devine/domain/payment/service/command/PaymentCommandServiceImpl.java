@@ -99,6 +99,8 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
 
         // 8. 결제 금액 검증 (PortOne 실결제 금액 == 쿠폰 적용 후 금액)
         if (!Long.valueOf(finalAmount).equals(portOneResponse.amount().total())) {
+            log.error("PAYMENT_FAIL 실결제 금액 불일치 - paymentId: {}, expected: {}, actual: {}",
+                    request.paymentId(), finalAmount, portOneResponse.amount().total());
             throw new PaymentException(PaymentErrorReason.AMOUNT_MISMATCH);
         }
 
@@ -271,6 +273,11 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
         try {
             memberCoupon = resolveAndValidateCoupon(memberCouponId, member, ticketProductIds);
         } catch (CouponException e) {
+            // 동시에 들어온 /complete가 이 쿠폰으로 먼저 저장했으면 실패가 아니다
+            if (paymentRepository.existsByPortonePaymentId(portonePaymentId)) {
+                log.info("웹훅: 동시 처리로 이미 저장됨 - paymentId: {}", portonePaymentId);
+                return;
+            }
             log.error("WEBHOOK_FAIL 웹훅: 쿠폰 검증 실패 - paymentId: {}, memberCouponId: {}, reason: {}",
                     portonePaymentId, memberCouponId, e.getReason().getMessage());
             return;
@@ -297,7 +304,10 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
                     portOneResponse, items, ticketProducts, member, memberCouponId, ticketProductIds);
             log.info("웹훅: 결제 처리 완료 - paymentId: {}, clerkId: {}", portonePaymentId, clerkId);
         } catch (DataIntegrityViolationException e) {
-            // 동시에 /complete API 호출로 이미 처리됨
+            // 중복 저장이 아닌 제약 위반이면 결제가 기록되지 않은 것이다
+            if (!paymentRepository.existsByPortonePaymentId(portonePaymentId)) {
+                throw e;
+            }
             log.info("웹훅: 동시 처리로 이미 저장됨 - paymentId: {}", portonePaymentId);
         }
     }
