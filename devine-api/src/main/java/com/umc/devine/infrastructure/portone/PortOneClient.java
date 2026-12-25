@@ -7,6 +7,7 @@ import com.umc.devine.infrastructure.portone.dto.PortOnePaymentResponse;
 import io.portone.sdk.server.common.Card;
 import io.portone.sdk.server.errors.CancelPaymentException;
 import io.portone.sdk.server.errors.PaymentAlreadyCancelledException;
+import io.portone.sdk.server.errors.PaymentNotFoundException;
 import io.portone.sdk.server.errors.PgProviderException;
 import io.portone.sdk.server.errors.UnknownException;
 import io.portone.sdk.server.payment.CancelPaymentResponse;
@@ -59,6 +60,10 @@ public class PortOneClient {
             log.error("PortOne API 타임아웃 - paymentId: {}", paymentId);
             throw new PaymentException(PaymentErrorReason.PORTONE_API_ERROR);
         } catch (ExecutionException | RuntimeException e) {
+            if (e.getCause() instanceof PaymentNotFoundException) {
+                log.warn("PortOne에 없는 결제 - paymentId: {}", paymentId);
+                throw new PaymentException(PaymentErrorReason.PORTONE_PAYMENT_NOT_FOUND);
+            }
             log.error("PortOne API 결제 조회 실패 - paymentId: {}, error: {}", paymentId, e.getMessage());
             throw new PaymentException(PaymentErrorReason.PORTONE_API_ERROR);
         }

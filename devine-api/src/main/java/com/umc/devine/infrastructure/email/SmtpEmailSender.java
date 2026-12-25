@@ -1,5 +1,7 @@
 package com.umc.devine.infrastructure.email;
 
+import com.umc.devine.global.util.LogMasks;
+
 import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -37,9 +39,11 @@ public class SmtpEmailSender implements EmailSender {
             helper.setText(body, true);
 
             mailSender.send(message);
-            log.info("[SmtpEmailSender] 이메일 발송 성공 - to: {}", to);
+            log.info("[SmtpEmailSender] 이메일 발송 성공 - to: {}", LogMasks.email(to));
         } catch (Exception e) {
-            log.error("[SmtpEmailSender] 이메일 발송 실패 - to: {}, error: {}", to, e.getMessage());
+            // SMTP 서버는 거부 메시지에 받는 사람 주소를 담아 보낸다
+            String error = String.valueOf(e.getMessage()).replace(String.valueOf(to), String.valueOf(LogMasks.email(to)));
+            log.error("[SmtpEmailSender] 이메일 발송 실패 - to: {}, error: {}", LogMasks.email(to), error);
             throw new EmailSendException("SMTP 이메일 발송 실패", e);
         }
     }

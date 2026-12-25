@@ -62,7 +62,7 @@ public class FastApiSyncReportClient {
         List<String> authorEmails;
         try {
             authorEmails = gitHubApiClient.getAllAuthorEmails(githubToken);
-            log.info("GitHub 이메일 조회 성공 - mainReportId: {}, emails: {}", mainReportId, authorEmails);
+            log.info("GitHub 이메일 조회 성공 - mainReportId: {}, emails: {}건", mainReportId, authorEmails.size());
         } catch (Exception e) {
             log.warn("GitHub 이메일 조회 실패, 빈 리스트로 진행 - error: {}", e.getMessage());
             authorEmails = Collections.emptyList();
