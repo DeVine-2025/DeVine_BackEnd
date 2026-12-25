@@ -165,6 +165,22 @@ class PaymentCommandServiceCouponTest extends IntegrationTestSupport {
         }
 
         @Test
+        @DisplayName("요청 amount에 할인된 금액을 보내도 PortOne 실결제 금액이 맞으면 결제가 완료된다")
+        void completesWhenRequestAmountIsDiscounted() throws Exception {
+            Coupon coupon = saveCoupon(DiscountType.FIXED_RATE, 99);
+            MemberCoupon memberCoupon = memberCouponRepository.save(MemberCoupon.issueTo(member, coupon));
+
+            given(portOneClient.getPayment(anyString())).willReturn(paidResponse(49L, ownerCustomData()));
+
+            PaymentResDTO.PaymentDTO result = paymentCommandService.completePayment(
+                    completeReq(49L, memberCoupon.getId()), member);
+
+            assertThat(result.amount()).isEqualTo(49L);
+            MemberCoupon reloaded = memberCouponRepository.findById(memberCoupon.getId()).orElseThrow();
+            assertThat(reloaded.getStatus()).isEqualTo(MemberCouponStatus.USED);
+        }
+
+        @Test
         @DisplayName("PortOne 실결제 금액이 할인 후 금액과 다르면 예외가 발생하고 쿠폰은 사용되지 않는다")
         void throwsWhenActualAmountMismatchesDiscountedAmount() throws Exception {
             Coupon coupon = saveCoupon(DiscountType.FIXED_AMOUNT, 1000);
@@ -335,6 +351,125 @@ class PaymentCommandServiceCouponTest extends IntegrationTestSupport {
             paymentCommandService.handleWebhookPayment("webhook_payment_4");
 
             assertThat(paymentRepository.existsByPortonePaymentId("webhook_payment_4")).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("completePayment - 웹훅이 먼저 처리한 결제")
+    class CompleteAfterWebhook {
+
+        private String webhookCustomData(Long memberCouponId) throws Exception {
+            return objectMapper.writeValueAsString(Map.of(
+                    "clerkId", member.getClerkId(),
+                    "orderName", "리포트 생성권 1개 x1",
+                    "items", List.of(Map.of("ticketProductId", product.getId(), "quantity", 1)),
+                    "memberCouponId", memberCouponId
+            ));
+        }
+
+        @Test
+        @DisplayName("본인 결제가 웹훅으로 이미 처리됐으면 기존 결제를 반환하고 생성권을 다시 지급하지 않는다")
+        void returnsProcessedPaymentForOwner() throws Exception {
+            Coupon coupon = saveCoupon(DiscountType.FIXED_AMOUNT, 1000);
+            MemberCoupon memberCoupon = memberCouponRepository.save(MemberCoupon.issueTo(member, coupon));
+            given(portOneClient.getPayment("payment_test_1"))
+                    .willReturn(paidResponse(3900L, webhookCustomData(memberCoupon.getId())));
+            paymentCommandService.handleWebhookPayment("payment_test_1");
+
+            PaymentResDTO.PaymentDTO result = paymentCommandService.completePayment(
+                    completeReq(3900L, memberCoupon.getId()), member);
+
+            assertThat(result.paymentId()).isEqualTo("payment_test_1");
+            assertThat(result.amount()).isEqualTo(3900L);
+            assertThat(paymentRepository.count()).isEqualTo(1);
+            assertThat(memberReportCreditRepository.findByMember(member).orElseThrow().getRemainingCount()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("다른 회원의 결제 ID로 요청하면 이미 처리된 결제 예외가 발생한다")
+        void throwsForOtherMember() throws Exception {
+            Coupon coupon = saveCoupon(DiscountType.FIXED_AMOUNT, 1000);
+            MemberCoupon memberCoupon = memberCouponRepository.save(MemberCoupon.issueTo(member, coupon));
+            given(portOneClient.getPayment("payment_test_1"))
+                    .willReturn(paidResponse(3900L, webhookCustomData(memberCoupon.getId())));
+            paymentCommandService.handleWebhookPayment("payment_test_1");
+
+            Member other = memberRepository.save(Member.builder()
+                    .clerkId("payment-coupon-other")
+                    .nickname("pay-coupon-other")
+                    .used(MemberStatus.ACTIVE)
+                    .mainType(MemberMainType.DEVELOPER)
+                    .build());
+
+            assertThatThrownBy(() -> paymentCommandService.completePayment(completeReq(4900L, null), other))
+                    .isInstanceOf(PaymentException.class)
+                    .satisfies(e -> assertThat(((PaymentException) e).getReason())
+                            .isEqualTo(PaymentErrorReason.ALREADY_PROCESSED_PAYMENT));
+        }
+    }
+
+    @Nested
+    @DisplayName("handleWebhookPayment - 구매 항목 검증")
+    class WebhookItemValidation {
+
+        private TicketProduct bundle;
+
+        @BeforeEach
+        void setUpBundle() {
+            bundle = ticketProductRepository.save(TicketProduct.builder()
+                    .name("리포트 생성권 3개").price(9900L).creditAmount(3).active(true).build());
+        }
+
+        @Test
+        @DisplayName("customData items에 음수 수량이 있으면 결제를 저장하지 않고 생성권을 지급하지 않는다")
+        void skipsWhenItemQuantityNegative() throws Exception {
+            String customData = objectMapper.writeValueAsString(Map.of(
+                    "clerkId", member.getClerkId(),
+                    "orderName", "리포트 생성권",
+                    "items", List.of(
+                            Map.of("ticketProductId", bundle.getId(), "quantity", 10),
+                            Map.of("ticketProductId", product.getId(), "quantity", -20))
+            ));
+            given(portOneClient.getPayment("webhook_payment_5")).willReturn(paidResponse(1000L, customData));
+
+            paymentCommandService.handleWebhookPayment("webhook_payment_5");
+
+            assertThat(paymentRepository.existsByPortonePaymentId("webhook_payment_5")).isFalse();
+            assertThat(memberReportCreditRepository.findByMember(member)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("customData items에 수량 0이 있으면 결제를 저장하지 않는다")
+        void skipsWhenItemQuantityZero() throws Exception {
+            String customData = objectMapper.writeValueAsString(Map.of(
+                    "clerkId", member.getClerkId(),
+                    "orderName", "리포트 생성권",
+                    "items", List.of(
+                            Map.of("ticketProductId", product.getId(), "quantity", 1),
+                            Map.of("ticketProductId", bundle.getId(), "quantity", 0))
+            ));
+            given(portOneClient.getPayment("webhook_payment_6")).willReturn(paidResponse(4900L, customData));
+
+            paymentCommandService.handleWebhookPayment("webhook_payment_6");
+
+            assertThat(paymentRepository.existsByPortonePaymentId("webhook_payment_6")).isFalse();
+        }
+
+        @Test
+        @DisplayName("customData items에 같은 상품이 중복되면 결제를 저장하지 않는다")
+        void skipsWhenDuplicateProduct() throws Exception {
+            String customData = objectMapper.writeValueAsString(Map.of(
+                    "clerkId", member.getClerkId(),
+                    "orderName", "리포트 생성권",
+                    "items", List.of(
+                            Map.of("ticketProductId", product.getId(), "quantity", 1),
+                            Map.of("ticketProductId", product.getId(), "quantity", 1))
+            ));
+            given(portOneClient.getPayment("webhook_payment_7")).willReturn(paidResponse(9800L, customData));
+
+            paymentCommandService.handleWebhookPayment("webhook_payment_7");
+
+            assertThat(paymentRepository.existsByPortonePaymentId("webhook_payment_7")).isFalse();
         }
     }
 }

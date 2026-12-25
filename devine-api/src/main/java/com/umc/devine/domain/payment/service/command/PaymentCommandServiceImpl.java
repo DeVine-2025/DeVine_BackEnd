@@ -37,6 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -59,11 +60,28 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
 
     @Override
     public PaymentResDTO.PaymentDTO completePayment(PaymentReqDTO.CompletePaymentDTO request, Member member) {
-        // 1. 멱등성 체크
+        // 1. 멱등성 체크 (웹훅이 먼저 처리한 본인 결제는 기존 결과를 반환)
+        Optional<PaymentResDTO.PaymentDTO> processed = findProcessedPayment(request.paymentId(), member);
+        if (processed.isPresent()) {
+            return processed.get();
+        }
         if (paymentRepository.existsByPortonePaymentId(request.paymentId())) {
             throw new PaymentException(PaymentErrorReason.ALREADY_PROCESSED_PAYMENT);
         }
 
+        try {
+            return processPayment(request, member);
+        } catch (PaymentException | CouponException e) {
+            return findProcessedPayment(request.paymentId(), member).orElseThrow(() -> e);
+        }
+    }
+
+    private Optional<PaymentResDTO.PaymentDTO> findProcessedPayment(String portonePaymentId, Member member) {
+        return paymentRepository.findByPortonePaymentIdAndMemberWithTransactions(portonePaymentId, member)
+                .map(PaymentConverter::toPaymentDTO);
+    }
+
+    private PaymentResDTO.PaymentDTO processPayment(PaymentReqDTO.CompletePaymentDTO request, Member member) {
         // 2. 중복 상품 검증
         long distinctCount = request.items().stream()
                 .map(PaymentReqDTO.TicketPurchaseItem::ticketProductId)
@@ -75,11 +93,7 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
         // 3. 티켓 상품 유효성 검증 (트랜잭션 밖 — DB 커넥션 점유 방지)
         List<TicketProduct> ticketProducts = validateAndGetProducts(request.items());
 
-        // 3. 서버 측 금액 검증 (상품 가격 × 수량 합계 == 요청 금액, 쿠폰 적용 전 원금 기준)
         long originalAmount = calculateExpectedAmount(request.items(), ticketProducts);
-        if (!request.amount().equals(originalAmount)) {
-            throw new PaymentException(PaymentErrorReason.AMOUNT_MISMATCH);
-        }
 
         // 4. 쿠폰 검증 및 할인 계산 (트랜잭션 밖 — 1차 검증)
         List<Long> ticketProductIds = ticketProductIds(request.items());
@@ -250,7 +264,9 @@ public class PaymentCommandServiceImpl implements PaymentCommandService {
         // 상품 목록 검증
         List<PaymentReqDTO.TicketPurchaseItem> items = customData.items();
         if (items == null || items.isEmpty()
-                || items.stream().anyMatch(item -> item.ticketProductId() == null || item.quantity() == null)) {
+                || items.stream().anyMatch(item -> item.ticketProductId() == null
+                        || item.quantity() == null || item.quantity() <= 0)
+                || items.stream().map(PaymentReqDTO.TicketPurchaseItem::ticketProductId).distinct().count() != items.size()) {
             log.error("웹훅: customData에 items 없음 또는 형식 오류 - paymentId: {}", portonePaymentId);
             return;
         }
