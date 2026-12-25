@@ -2,6 +2,11 @@ plugins {
     id 'org.springframework.boot' version '3.5.9'
 }
 
+// CVE-2026-137115, CVE-2026-137599 (AsyncContext.dispatch() DoS, Tomcat ~10.1.62) 대응.
+// SSE(SseEmitter)가 서블릿 비동기 디스패치를 쓰는 realtime만 루트의 10.1.62보다 올린다.
+// 루트 build.gradle의 tomcat.version이 10.1.63 이상이 되면 이 줄을 지운다.
+ext['tomcat.version'] = '10.1.63'
+
 tasks.named('jar') {
     enabled = false
 }
