@@ -65,11 +65,9 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
 
         Target target = resolveTarget(complainant, request);
 
-        if (request.targetType() == ComplaintTargetType.DEVELOPER) {
-            lockComplainant(complainant);
-        }
+        lockComplainant(complainant);
         validateNotDuplicated(complainant, request.targetType(), target);
-        validateDailyLimit(complainant, request.targetType(), target);
+        validateDailyLimit(complainant);
 
         Complaint complaint = saveComplaint(Complaint.builder()
                 .complainant(complainant)
@@ -174,9 +172,9 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
     }
 
     /**
-     * 회원 신고는 target_id가 null이라 uk_complaint_complainant_target이 적용되지 않는다.
-     * 같은 회원을 동시에 신고한 두 요청이 모두 중복 검사를 통과해 진행 중 신고가 두 건 저장되지 않도록,
-     * 신고자 행을 잠가 같은 신고자의 회원 신고를 직렬화한다. 늦은 요청은 앞선 요청이 커밋된 뒤에 중복 검사를 한다.
+     * 신고자 행을 잠가 같은 신고자의 신고를 직렬화한다. 늦은 요청은 앞선 요청이 커밋된 뒤에 중복 검사와 일일 한도 검사를 한다.
+     * 락이 없으면 동시에 들어온 두 요청이 모두 검사를 통과해, 일일 한도를 넘겨 저장되거나
+     * 유일 인덱스가 적용되지 않는 회원 신고(target_id가 null)가 중복 저장된다.
      */
     private void lockComplainant(Member complainant) {
         memberRepository.findByIdForUpdate(complainant.getId());
@@ -203,8 +201,8 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
         try {
             return complaintRepository.saveAndFlush(complaint);
         } catch (DataIntegrityViolationException e) {
-            // 같은 프로젝트·채팅 메시지 신고가 동시에 들어오면 위 사전 검사를 둘 다 통과할 수 있다.
-            // 이때 유일 인덱스에 걸린 쪽도 사전 검사와 같은 409로 응답한다.
+            // 같은 신고자의 신고는 신고자 행 락으로 직렬화되므로 중복은 사전 검사에서 걸러진다.
+            // 그래도 사전 검사를 지나 유일 인덱스에 걸리면 500이 아니라 사전 검사와 같은 409로 응답한다.
             // 다른 제약(FK 등) 위반은 중복 신고가 아니므로 그대로 던진다.
             if (!isDuplicateTarget(e)) {
                 throw e;
@@ -218,15 +216,12 @@ public class ComplaintCommandServiceImpl implements ComplaintCommandService {
                 && COMPLAINANT_TARGET_UNIQUE_INDEX.equalsIgnoreCase(violation.getConstraintName());
     }
 
-    private void validateDailyLimit(Member complainant, ComplaintTargetType targetType, Target target) {
+    private void validateDailyLimit(Member complainant) {
         LocalDate today = LocalDate.now(KST);
         LocalDateTime from = today.atStartOfDay();
         LocalDateTime to = today.plusDays(1).atStartOfDay().minusNanos(1);
 
         if (complaintRepository.countByComplainantIdAndCreatedAtBetween(complainant.getId(), from, to) >= DAILY_LIMIT) {
-            // 같은 대상을 동시에 신고해 둘 다 중복 검사를 통과했는데, 앞선 요청이 그 사이 커밋되면서 한도를 채웠을 수 있다.
-            // 이 경우는 한도 초과가 아니라 중복 신고이므로 중복 여부를 한 번 더 확인한다.
-            validateNotDuplicated(complainant, targetType, target);
             throw new ComplaintException(ComplaintErrorReason.DAILY_LIMIT_EXCEEDED);
         }
     }
