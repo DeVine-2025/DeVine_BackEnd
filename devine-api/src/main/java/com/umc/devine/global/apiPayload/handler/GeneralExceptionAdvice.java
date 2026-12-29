@@ -1,5 +1,6 @@
 package com.umc.devine.global.apiPayload.handler;
 
+import com.umc.devine.domain.payment.exception.PaymentException;
 import com.umc.devine.global.apiPayload.ApiResponse;
 import com.umc.devine.global.exception.DomainErrorReason;
 import com.umc.devine.global.exception.DomainException;
@@ -37,6 +38,10 @@ public class GeneralExceptionAdvice {
     public ResponseEntity<ApiResponse<Object>> handleDomainException(DomainException ex) {
         DomainErrorReason reason = ex.getReason();
         log.error("DomainException 발생 - code: {}, message: {}", reason.getCode(), reason.getMessage(), ex);
+        // 알람 대상은 서버 쪽 실패(5xx)만. 소유자 불일치는 남의 결제번호로 누구나 일으킬 수 있고, AMOUNT_MISMATCH는 실결제 불일치만 서비스에서 센다
+        if (ex instanceof PaymentException && reason.getStatus().is5xxServerError()) {
+            log.error("PAYMENT_FAIL code: {}", reason.getCode());
+        }
 
         return ResponseEntity.status(reason.getStatus())
                 .body(ApiResponse.onFailure(reason, ex.getResult()));

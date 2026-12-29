@@ -24,6 +24,11 @@ spring:
   flyway:
     enabled: true
 
+  task:
+    scheduling:
+      pool:
+        size: 4
+
   # AWS S3
   cloud:
     aws:

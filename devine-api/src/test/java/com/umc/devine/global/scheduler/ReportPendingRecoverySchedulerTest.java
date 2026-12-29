@@ -27,6 +27,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -46,6 +49,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
+@ExtendWith(OutputCaptureExtension.class)
 class ReportPendingRecoverySchedulerTest extends IntegrationTestSupport {
 
     @Autowired
@@ -105,11 +109,13 @@ class ReportPendingRecoverySchedulerTest extends IntegrationTestSupport {
 
     @Test
     @DisplayName("기준 시간이 지난 진행 중 리포트는 삭제되고 생성권이 돌아오며 실패 알림이 저장된다")
-    void expiresStalePendingReports() throws InterruptedException {
+    void expiresStalePendingReports(CapturedOutput output) throws InterruptedException {
         DevReport main = savePendingReport(testGitRepoUrl, ReportType.MAIN, minutesAgo(31));
         DevReport detail = savePendingReport(testGitRepoUrl, ReportType.DETAIL, minutesAgo(31));
 
         scheduler.expireStalePendingReports();
+
+        assertThat(output.getOut()).contains("REPORT_STALLED");
 
         assertDeleted(main);
         assertDeleted(detail);

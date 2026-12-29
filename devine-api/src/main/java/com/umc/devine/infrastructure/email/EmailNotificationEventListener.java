@@ -1,5 +1,6 @@
 package com.umc.devine.infrastructure.email;
 
+import com.umc.devine.global.util.LogMasks;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -20,7 +21,7 @@ public class EmailNotificationEventListener {
         try {
             emailSender.send(event.getTo(), event.getSubject(), event.getBody());
         } catch (Exception e) {
-            log.warn("이메일 발송 실패 - to: {}, subject: {}", event.getTo(), event.getSubject(), e);
+            log.warn("이메일 발송 실패 - to: {}, subject: {}", LogMasks.email(event.getTo()), event.getSubject(), e);
         }
     }
 }

@@ -30,7 +30,7 @@ public class ReportPendingRecoveryScheduler {
             return;
         }
 
-        log.info("[ReportPendingRecovery] 정체 리포트 정리 시작 - {}건", mainReportIds.size());
+        log.warn("REPORT_STALLED [ReportPendingRecovery] 정체 리포트 정리 시작 - {}건", mainReportIds.size());
         for (Long mainReportId : mainReportIds) {
             try {
                 reportCommandService.expireStalePendingReport(mainReportId, createdBefore);
