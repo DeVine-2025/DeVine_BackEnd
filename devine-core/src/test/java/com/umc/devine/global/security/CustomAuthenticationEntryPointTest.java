@@ -32,11 +32,12 @@ class CustomAuthenticationEntryPointTest {
     }
 
     @Test
-    @DisplayName("실패 이유에 개행이 있어도 로그에 가짜 줄을 만들 수 없다")
+    @DisplayName("실패 이유에 개행·제어 문자가 있어도 로그에 가짜 줄을 만들 수 없다")
     void reasonCannotForgeLogLines(CapturedOutput output) throws Exception {
         entryPoint.commence(new MockHttpServletRequest("GET", "/api/v1/members/me"), new MockHttpServletResponse(),
-                new BadCredentialsException("bad token\nFAKE_LOG"));
+                new BadCredentialsException("bad token\nFAKE_LOG\u0085FAKE_NEL\u2028FAKE_LS\u001b[2K"));
 
         assertThat(output.getOut().lines()).noneMatch(line -> line.startsWith("FAKE_LOG"));
+        assertThat(output.getOut()).doesNotContain("\u0085", "\u2028", "\u001b");
     }
 }
