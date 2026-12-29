@@ -28,7 +28,9 @@ public class CustomAuthenticationEntryPoint implements AuthenticationEntryPoint 
                          HttpServletResponse response,
                          AuthenticationException authException) throws IOException {
 
-        log.error("로그인 Exception {}", authException.getMessage(), authException);
+        // 토큰 만료 같은 정상 상황이라 스택 없이 한 줄. 이유에는 토큰 파싱 오류 문구가 들어와 개행을 지운다
+        log.warn("인증 실패 - {} {}, reason: {}", request.getMethod(), request.getRequestURI(),
+                String.valueOf(authException.getMessage()).replaceAll("[\\r\\n]", " "));
 
         response.setStatus(HttpStatus.UNAUTHORIZED.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);

@@ -5,6 +5,9 @@ import com.umc.devine.support.ControllerIntegrationTestSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -12,6 +15,7 @@ import org.springframework.security.core.Authentication;
 
 import java.util.Collections;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -23,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 클라이언트의 잘못된 요청이 catch-all(500)로 떨어지지 않고 4xx로 응답되는지 실제 요청 경로로 확인한다. */
+@ExtendWith(OutputCaptureExtension.class)
 class GeneralExceptionAdviceIntegrationTest extends ControllerIntegrationTestSupport {
 
     private Authentication auth;
@@ -109,5 +114,24 @@ class GeneralExceptionAdviceIntegrationTest extends ControllerIntegrationTestSup
                 .andExpect(jsonPath("$.result").value("필수 요청 헤더 'Webhook-Id'이(가) 없습니다."))
                 .andExpect(content().string(not(containsString("com.umc.devine"))))
                 .andExpect(content().string(not(containsString("org.springframework"))));
+    }
+
+    @Test
+    @DisplayName("요청 파라미터 값에 개행을 넣어도 로그에 가짜 줄을 만들 수 없다")
+    void paramValueCannotForgeLogLines(CapturedOutput output) throws Exception {
+        mockMvc.perform(get("/api/v1/payments/channel-key").param("pg", "abc\nFAKE_LOG").with(authentication(auth)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON400_1"));
+
+        assertThat(output.getOut().lines()).noneMatch(line -> line.startsWith("FAKE_LOG"));
+    }
+
+    @Test
+    @DisplayName("경로에 인코딩된 개행이 있으면 핸들러에 닿기 전에 400으로 거절된다")
+    void encodedNewlineInPathIsRejected(CapturedOutput output) throws Exception {
+        mockMvc.perform(get("/api/v1/no-such-path/{x}", "a\nFAKE_LOG").with(authentication(auth)))
+                .andExpect(status().isBadRequest());
+
+        assertThat(output.getOut().lines()).noneMatch(line -> line.startsWith("FAKE_LOG"));
     }
 }

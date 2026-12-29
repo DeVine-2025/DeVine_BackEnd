@@ -28,7 +28,11 @@ public class RealtimeExceptionAdvice {
     @ExceptionHandler(DomainException.class)
     public ResponseEntity<ApiResponse<Void>> handleDomainException(DomainException ex) {
         DomainErrorReason reason = ex.getReason();
-        log.error("DomainException - code: {}, message: {}", reason.getCode(), reason.getMessage(), ex);
+        if (reason.getStatus().is5xxServerError()) {
+            log.error("DomainException - code: {}, message: {}", reason.getCode(), reason.getMessage(), ex);
+        } else {
+            log.warn("DomainException - code: {}, message: {}", reason.getCode(), reason.getMessage());
+        }
         return failure(reason)
                 .body(ApiResponse.onFailure(reason, null));
     }
@@ -47,7 +51,8 @@ public class RealtimeExceptionAdvice {
     // 본문 JSON을 읽지 못한 경우 (400)
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<String>> handleHttpMessageNotReadable(HttpMessageNotReadableException ex) {
-        log.warn("[HttpMessageNotReadable] {}", ex.getMessage());
+        // 파서 메시지에는 사용자가 보낸 값이 그대로 담겨 개행으로 가짜 로그 줄을 만들 수 있다
+        log.warn("[HttpMessageNotReadable] {}", ex.getMostSpecificCause().getClass().getSimpleName());
         GeneralErrorReason reason = GeneralErrorReason.BAD_REQUEST;
         return failure(reason)
                 // 예외 메시지에는 파서 내부 정보와 대상 클래스 이름이 담기므로 고정 문구만 응답한다.
@@ -59,7 +64,7 @@ public class RealtimeExceptionAdvice {
     public ResponseEntity<ApiResponse<String>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
         // 예외 메시지에는 변환 대상 클래스 이름 등이 담기므로 파라미터 이름만 응답한다.
         String detail = String.format("요청 파라미터 '%s'의 값이 올바르지 않습니다.", ex.getName());
-        log.warn("[TypeMismatch] {} - value: {}", detail, ex.getValue());
+        log.warn("[TypeMismatch] {}", detail);
         GeneralErrorReason reason = GeneralErrorReason.BAD_REQUEST;
         return failure(reason)
                 .body(ApiResponse.onFailure(reason, detail));

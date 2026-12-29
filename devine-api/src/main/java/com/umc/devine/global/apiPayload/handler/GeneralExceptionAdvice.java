@@ -37,7 +37,11 @@ public class GeneralExceptionAdvice {
     @ExceptionHandler(DomainException.class)
     public ResponseEntity<ApiResponse<Object>> handleDomainException(DomainException ex) {
         DomainErrorReason reason = ex.getReason();
-        log.error("DomainException 발생 - code: {}, message: {}", reason.getCode(), reason.getMessage(), ex);
+        if (reason.getStatus().is5xxServerError()) {
+            log.error("DomainException 발생 - code: {}, message: {}", reason.getCode(), reason.getMessage(), ex);
+        } else {
+            log.warn("DomainException 발생 - code: {}, message: {}", reason.getCode(), reason.getMessage());
+        }
         // 알람 대상은 서버 쪽 실패(5xx)만. 소유자 불일치는 남의 결제번호로 누구나 일으킬 수 있고, AMOUNT_MISMATCH는 실결제 불일치만 서비스에서 센다
         if (ex instanceof PaymentException && reason.getStatus().is5xxServerError()) {
             log.error("PAYMENT_FAIL code: {}", reason.getCode());
@@ -95,11 +99,12 @@ public class GeneralExceptionAdvice {
                     .map(Object::toString)
                     .collect(Collectors.joining(", "));
             detail = String.format("'%s'은(는) 유효하지 않은 값입니다. 허용 값: [%s]", ife.getValue(), validValues);
+            // 사용자가 보낸 값은 개행으로 가짜 로그 줄을 만들 수 있어 응답에만 담는다
+            log.warn("[HttpMessageNotReadable] 허용되지 않는 enum 값 - type: {}", ife.getTargetType().getSimpleName());
         } else {
             detail = "요청 본문을 읽을 수 없습니다. JSON 형식을 확인해주세요.";
+            log.warn("[HttpMessageNotReadable] {}", detail);
         }
-
-        log.error("[HttpMessageNotReadable] {}", detail);
 
         GeneralErrorReason reason = GeneralErrorReason.BAD_REQUEST;
         return ResponseEntity.status(reason.getStatus())
@@ -171,7 +176,7 @@ public class GeneralExceptionAdvice {
                     .collect(Collectors.joining(", "));
             detail += String.format(" 허용 값: [%s]", validValues);
         }
-        log.warn("[TypeMismatch] {} - value: {}", detail, ex.getValue());
+        log.warn("[TypeMismatch] {}", detail);
 
         GeneralErrorReason reason = GeneralErrorReason.BAD_REQUEST;
         return ResponseEntity.status(reason.getStatus())
