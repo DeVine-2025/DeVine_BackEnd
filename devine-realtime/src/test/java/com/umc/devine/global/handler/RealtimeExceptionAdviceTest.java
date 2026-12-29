@@ -46,7 +46,7 @@ class RealtimeExceptionAdviceTest {
         advice.handleDomainException(new DomainException(GeneralErrorReason.BAD_REQUEST));
 
         assertThat(lineWith(output, "COMMON400_1")).contains("WARN").doesNotContain("ERROR");
-        assertThat(output.getOut()).doesNotContain("\tat ");
+        assertThat(output.getOut()).doesNotContain("RealtimeExceptionAdviceTest.clientDomainErrorIsWarn(");
     }
 
     @Test
@@ -55,7 +55,7 @@ class RealtimeExceptionAdviceTest {
         advice.handleDomainException(new DomainException(GeneralErrorReason.INTERNAL_SERVER_ERROR));
 
         assertThat(lineWith(output, "COMMON500_1")).contains("ERROR");
-        assertThat(output.getOut()).contains("\tat ");
+        assertThat(output.getOut()).contains("RealtimeExceptionAdviceTest.serverDomainErrorIsErrorWithStack(");
     }
 
     @Test
